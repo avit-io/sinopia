@@ -1,0 +1,31 @@
+#+title: Sotto il colore
+#+subtitle: Emacs Lisp letto da dove si entra e da dove si esce
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+La sinopia è il disegno in terra rossa che il frescante traccia
+sull'arriccio. Poi ci stende sopra l'intonaco, e il disegno non si vede
+più: ma il colore va dove il disegno ha detto.
+
+Emacs Lisp non ha tipi scritti, e sembra non avere disegno. Lo ha: ogni
+valore è entrato da qualche parte, e da qualche parte se ne esce. Questo
+libricino mostra quel disegno, e lo fa con una libreria piccola che non
+aggiunge un linguaggio: dà un nome a ciò che c'è, e lo mette alla prova.
+
+* Come leggerlo
+
+Con Emacs aperto. Sotto ogni esempio c'è ciò che Emacs ha risposto
+(=#+RESULTS:=); non l'ha scritto nessuno a mano, e un test controlla che
+sia ancora vero. Con =C-c C-c= dentro un esempio lo valuti tu.
+
+* I capitoli
+
+1. [[file:01-somma.org][La grande somma]]: un tipo è un modo di entrare e un modo di uscire.
+2. [[file:02-leggi.org][Le leggi]]: che entrare e uscire siano inversi si prova, non si spera.
+3. [[file:03-stringhe.org][Le stringhe che vogliono dire qualcosa]]: un valore che ha perso l'uscita.
+4. [[file:04-effetto.org][L'effetto]]: un valore anche lui, finché non lo si applica.
+
+* Che cosa non è
+
+Non è un sistema di tipi. Le leggi qui sono prove su casi generati: dicono
+«su cento casi ha tenuto», non «tiene». Per il «tiene» c'è [[https://github.com/avit-io/bottega][Bottega]], che
+i suoi valori li rappresenta allo stesso modo, apposta.

@@ -1,0 +1,174 @@
+#+title: Sinopia: il disegno
+#+subtitle: Emacs Lisp letto per introduttori ed eliminatori
+
+* L'idea
+
+Un linguaggio non tipizzato ha un tipo solo: una grande somma
+=D = Null + Cons + Symbol + Integer + String + Function + Buffer + …=.
+Emacs ne ha già l'etichetta, =cl-type-of=.
+
+Tre affermazioni, una sola forma:
+
+1. *Un tipo è una coppia entrata/uscita.* Ogni voce della somma si
+   conosce da come ci si entra (introduttori) e da come se ne esce
+   (eliminatore). Che siano inversi è una legge (β, η), e la legge è un
+   test.
+2. *Una stringa «semantica» è un valore che ha perso gli eliminatori.*
+   Si lavora sul valore strutturato e si rende stringa al bordo. La coppia
+   leggi/mostra è di nuovo entrata/uscita, con la sua legge di andata e
+   ritorno.
+3. *Un effetto è un valore finché non lo si elimina.* Il comando legge
+   (istantanea), calcola un piano (valore puro), e una sola funzione lo
+   applica. L'eliminatore dell'effetto è il perimetro.
+
+La *scheda* di un tipo è un dato: dalla stessa scheda escono i test
+delle leggi e le tabelle del libro.
+
+* I pezzi
+
+Quattro file in =lisp/=. =sinopia-law= non dipende da nessuno;
+=sinopia-sum= da lui; =sinopia-codec= e =sinopia-edit= dai primi due
+(per =Result=) e non l'uno dall'altro. Solo funzioni, tranne una macro.
+
+** =sinopia-law=: le leggi come valori
+
+#+begin_example
+Gen A = funzione (seme, taglia) → A          ; pura: nessuno stato casuale globale
+sinopia-gen-nat, -integer, -string, -symbol, -any : Gen
+sinopia-gen-element : Seq A → Gen A
+sinopia-gen-list    : Gen A → Gen (List A)
+sinopia-gen-tuple   : List Gen → Gen (List valore)
+sinopia-gen-one-of  : List (Gen A) → Gen A
+sinopia-gen-map     : (A → B) × Gen A → Gen B
+sinopia-gen-bind    : Gen A × (A → Gen B) → Gen B
+
+sinopia-law         : nome × doc × List Gen × (A… → Bool) → Law
+sinopia-law-check   : Law × [n] → Maybe (List argomento)   ; nil, o (controesempio)
+sinopia-law-ert     : Law → test di ERT                    ; ert-set-test: funzione
+#+end_example
+
+La taglia cresce da zero: il primo controesempio è già piccolo. Non c'è
+shrinking. Una proprietà che segnala un errore non tiene.
+
+** =sinopia-sum=: le schede della somma
+
+#+begin_example
+Card  = nome, pred, intros : List (nome, List Gen, funzione), split
+split : valore → (indice . argomenti)          ; l'uscita, uno strato solo
+
+sinopia-case      : Card × valore × gestore… → risultato
+sinopia-card-gen  : Card → Gen valore
+sinopia-card-laws : Card → List Law
+sinopia-data      : nome × costruttori → Card
+sinopia-defdata   : macro: i costruttori come defun, la scheda come defconst
+sinopia-ok, sinopia-err : valore → Result
+sinopia-try       : thunk → Result              ; condition-case reso valore
+#+end_example
+
+Le leggi generate, per ogni introduttore =i=:
+
+- appartenenza: =(pred (intro_i a…))=
+- β: =(split (intro_i a…)) = (i a…)=
+
+e una per la scheda:
+
+- η: =(apply intro_i a…) = v= dove =(i a…) = (split v)=
+
+Schede: =null=, =pair=, =list=, =nat=, =maybe=, =symbol=, =string=,
+=result=. =list=, =nat= e =string= sono /viste/: una scheda è un
+predicato con una forma, non per forza una voce di =cl-type-of=.
+
+La rappresentazione è quella di Bottega: =Maybe= è =nil= o una lista di
+un elemento; un costruttore è =(nome argomento …)=.
+
+L'eliminatore di tutti i giorni resta =pcase= / =pcase-exhaustive=.
+=sinopia-case= è la forma su cui si enunciano le leggi.
+
+** =sinopia-codec=: al posto delle stringhe semantiche
+
+#+begin_example
+Codec A = nome, parse : String → A (o errore), render : A → String, gen : Gen A
+
+sinopia-codec-read : Codec A × String → Result A
+sinopia-codec-show : Codec A × A → String
+sinopia-codec-laws : Codec → List Law
+#+end_example
+
+Leggi:
+
+- andata e ritorno: =(read (show v)) = (ok v)=
+- assestamento: una stringa qualunque è rifiutata, oppure letta in un
+  valore che, mostrato e riletto, torna
+
+Non si riscrive nessun parser: si nomina una coppia che Emacs ha già.
+I confini li hanno trovati le leggi:
+
+| codec          | coppia di Emacs                                     | confine                                                          |
+|----------------+-----------------------------------------------------+------------------------------------------------------------------|
+| =sinopia-key=  | =key-parse= / =key-description=                     | =key-parse= non rifiuta: si chiede prima a =key-valid-p=         |
+| =sinopia-path= | =file-name-split= / =string-join "/"=               | fuori: percorso vuoto, =/= da sola, barra doppia                 |
+| =sinopia-argv= | =split-string-shell-command= / =shell-quote-argument= | =combine-and-quote-strings= non è l'inversa (perde =""=, apici) |
+
+** =sinopia-edit=: l'effetto come perimetro
+
+#+begin_example
+Snapshot = text, start, point, region, mode    ; valore, niente buffer dentro
+Edit     = lista ordinata di (beg end nuovo) che non si toccano,
+           con le posizioni dell'istantanea
+
+sinopia-snapshot      : &key text start point region mode → Snapshot   ; puro
+sinopia-snapshot-read : → Snapshot                    ; l'unico ingresso
+sinopia-edit          : beg × end × String → Edit
+sinopia-edit-none     : Edit
+sinopia-edit-merge    : Edit × Edit → Result Edit     ; err se si toccano
+sinopia-edit-denote   : Edit × String × [start] → String   ; il significato
+sinopia-edit-apply    : Edit → effetto                ; l'unica uscita
+sinopia-edit-command  : (Snapshot → Edit) → effetto   ; leggi, calcola, applica
+sinopia-gen-edit      : String × [start] → Gen Edit
+#+end_example
+
+Leggi:
+
+- monoide parziale commutativo: =none= neutro, =merge= associativo e
+  commutativo; un edit non vuoto non si fonde con sé stesso
+- fedeltà: =(buffer-string)= dopo =apply e= è =(denote e (buffer-string))=
+  di prima, anche in un buffer ristretto
+- un passo: un solo undo riporta il testo
+- tutto o niente: un errore a metà non lascia cambiamenti
+
+Due inserimenti nello stesso punto si toccano: non sarebbe detto quale
+viene prima, e =merge= non commuterebbe.
+
+* Tre casi, dall'inizio alla fine
+
+1. *Una somma.* =(sinopia-defdata figura (cerchio raggio) (rettangolo
+   base altezza))= → =(figura-cerchio 2)= è la lista =(cerchio 2)= →
+   =pcase-exhaustive= la elimina → =(sinopia-card-laws figura)= dà cinque
+   leggi senza scriverne una.
+2. *Un tasto.* =(sinopia-codec-read sinopia-key "C-x C-f")= → =(ok [24 6])=
+   → si lavora sul vettore → =sinopia-codec-show= al bordo.
+3. *Un comando.* Il piano è una funzione dall'istantanea all'edit, provata
+   con =(sinopia-snapshot :text …)= e =sinopia-edit-denote=, senza buffer.
+   Il comando è =(interactive)= più =(sinopia-edit-command #'piano)=.
+
+Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
+
+* Limiti
+
+- Le leggi sono test: valgono sul dominio dei generatori. Non sono le
+  prove di Bottega.
+- η vale a meno di =equal=. Le funzioni non hanno uguaglianza: non hanno
+  scheda.
+- I campi di una somma fatta con =sinopia-defdata= si generano come
+  valori qualunque.
+- Lo stato implicito (buffer corrente) non si toglie: sta in
+  =sinopia-snapshot-read= e =sinopia-edit-apply=.
+- Nessun controllo statico di copertura: =pcase-exhaustive= avvisa a
+  tempo d'esecuzione.
+
+* Dopo
+
+- Altri effetti (messaggio, file, processo) come costruttori di una somma
+  =Effect=, con un eliminatore solo.
+- Altri codec: =format=, la stringa di =interactive=, tempo, URL.
+- Shrinking, quando un controesempio non si legge.

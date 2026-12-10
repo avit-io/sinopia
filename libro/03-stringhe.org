@@ -1,0 +1,104 @@
+#+title: Le stringhe che vogliono dire qualcosa
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Un valore che ha perso l'uscita
+
+="C-x C-f"= è una sequenza di due tasti. ="/usr/share/doc"= sono tre
+nomi, uno dentro l'altro. ="ls -l 'a b'"= sono tre argomenti. Scritti
+come stringa sono valori da cui non si esce più: per sapere qual è il
+secondo tasto bisogna rileggere la stringa, ogni volta, a mano.
+
+Emacs quelle stringhe le sa leggere. Un /codec/ dà un nome alla coppia
+leggi/mostra, e si lavora sul valore:
+
+#+begin_src emacs-lisp
+(sinopia-codec-read sinopia-key "C-x C-f")
+#+end_src
+
+#+RESULTS:
+: (ok [24 6])
+
+#+begin_src emacs-lisp
+(sinopia-codec-show sinopia-key [24 6])
+#+end_src
+
+#+RESULTS:
+: "C-x C-f"
+
+Leggere può non riuscire, e lo dice con un valore, non con un errore:
+
+#+begin_src emacs-lisp
+(car (sinopia-codec-read sinopia-key "c-x"))
+#+end_src
+
+#+RESULTS:
+: err
+
+La stringa si fa al bordo, dove Emacs la vuole (=keymap-set=, la shell,
+il file system).
+
+* Le due leggi
+
+#+begin_src emacs-lisp :results value table
+(seq-map (lambda (law) (list (sinopia-law-name law) (sinopia-law-doc law)))
+         (sinopia-codec-laws sinopia-path))
+#+end_src
+
+#+RESULTS:
+| sinopia-path-there-and-back | Reading what was shown gives the value back.                         |
+| sinopia-path-settles        | Any string is refused, or read as a value that shows and reads back. |
+
+La prima è andata e ritorno. La seconda dice che mostrare /normalizza/:
+
+#+begin_src emacs-lisp
+(sinopia-codec-show sinopia-key (key-parse "C-m"))
+#+end_src
+
+#+RESULTS:
+: "RET"
+
+=C-m= e =RET= sono lo stesso tasto; come stringhe erano due.
+
+* I confini che le leggi hanno trovato
+
+Le coppie di Emacs non sono sempre una l'inversa dell'altra. Sono state
+le leggi a dirlo, e ogni codec scrive dove passa il confine.
+
+=key-parse= legge anche ciò che =key-valid-p= rifiuta, e ne fa altro:
+
+#+begin_src emacs-lisp
+(list (key-valid-p "foo bar") (key-parse "foo bar"))
+#+end_src
+
+#+RESULTS:
+: (nil [102 111 111 98 97 114])
+
+=file-name-split= dimentica una barra doppia, e il percorso vuoto:
+
+#+begin_src emacs-lisp
+(list (file-name-split "a//b") (file-name-split ""))
+#+end_src
+
+#+RESULTS:
+: (("a" "b") nil)
+
+=combine-and-quote-strings= perde l'argomento vuoto, e i suoi apici non
+sono quelli che =split-string-shell-command= legge. La coppia giusta è
+con =shell-quote-argument=:
+
+#+begin_src emacs-lisp
+(let ((argomenti '("ls" "" "e'f")))
+  (list (split-string-shell-command (combine-and-quote-strings argomenti))
+        (sinopia-codec-read sinopia-argv (sinopia-codec-show sinopia-argv argomenti))))
+#+end_src
+
+#+RESULTS:
+: (("ls" "ef") (ok ("ls" "" "e'f")))
+
+* Che cosa manca
+
+=rx= c'è già, e ha solo l'andata: dal valore alla stringa. =format=, la
+stringa di =interactive=, le date, gli URL: non ancora. Ognuno è un
+codec, con le stesse due leggi.
+
+[[file:04-effetto.org][Avanti: l'effetto]]
