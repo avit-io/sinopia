@@ -1,0 +1,107 @@
+#+title: Le leggi
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Una legge è un valore
+
+Un esempio dice «con 2 e 3 funziona». Una legge dice «funziona con
+tutto ciò che questi generatori sanno produrre». Si costruisce con
+=sinopia-law= e si elimina con =sinopia-law-check=, che risponde =nil=
+se ha tenuto:
+
+#+begin_src emacs-lisp
+(sinopia-law-check
+ (sinopia-law 'somma-commuta "La somma commuta."
+              (list (sinopia-gen-integer) (sinopia-gen-integer))
+              (lambda (a b) (= (+ a b) (+ b a)))))
+#+end_src
+
+#+RESULTS:
+: nil
+
+Se non tiene, risponde con il caso che la rompe, dentro una lista: un
+forse, come nel capitolo 1.
+
+#+begin_src emacs-lisp
+(sinopia-law-check
+ (sinopia-law 'sottrazione-commuta "La sottrazione commuta."
+              (list (sinopia-gen-integer) (sinopia-gen-integer))
+              (lambda (a b) (= (- a b) (- b a)))))
+#+end_src
+
+#+RESULTS:
+: ((-1 1))
+
+Il caso è piccolo perché i casi crescono: prima i piccoli, poi i
+grandi.
+
+* Un generatore è una funzione
+
+Di un seme e di una taglia, e di nient'altro. Non legge il caso da
+nessuna parte: stesso seme, stesso valore. Per questo una legge incontra
+gli stessi casi ogni volta, e un fallimento si ripete.
+
+#+begin_src emacs-lisp
+(let ((gen (sinopia-gen-list (sinopia-gen-any))))
+  (list (sinopia-gen-run gen 7 6)
+        (sinopia-gen-run gen 7 6)))
+#+end_src
+
+#+RESULTS:
+: ((0 b 2) (0 b 2))
+
+* Le leggi di una scheda
+
+Sono le stesse per ogni scheda, e quindi non si scrivono: si chiedono.
+
+#+begin_src emacs-lisp :results value table
+(seq-map (lambda (law) (list (sinopia-law-name law) (sinopia-law-doc law)))
+         (sinopia-card-laws sinopia-maybe))
+#+end_src
+
+#+RESULTS:
+| sinopia-maybe-nothing-in   | What `nothing' builds is a `sinopia-maybe'.                     |
+| sinopia-maybe-nothing-beta | Splitting what `nothing' builds gives back its arguments.       |
+| sinopia-maybe-just-in      | What `just' builds is a `sinopia-maybe'.                        |
+| sinopia-maybe-just-beta    | Splitting what `just' builds gives back its arguments.          |
+| sinopia-maybe-eta          | A `sinopia-maybe' is what its introducer builds from its split. |
+
+- /in/: ciò che un introduttore costruisce è del tipo;
+- /beta/: chi entra e subito esce ritrova gli argomenti;
+- /eta/: chi esce e rientra ritrova il valore.
+
+* Una scheda sbagliata
+
+Una coppia da cui si esce con =car= e =cdr= scambiati. Le leggi che non
+tengono, ciascuna con il suo caso:
+
+#+begin_src emacs-lisp
+(let ((storta (sinopia-card :name 'storta
+                            :pred #'consp
+                            :intros (sinopia-card-intros sinopia-pair)
+                            :split (lambda (coppia) (list 0 (cdr coppia) (car coppia))))))
+  (seq-keep (lambda (law)
+              (pcase (sinopia-law-check law)
+                (`(,caso) (list (sinopia-law-name law) caso))))
+            (sinopia-card-laws storta)))
+#+end_src
+
+#+RESULTS:
+: ((storta-cons-beta (0 foo)) (storta-eta ((0 . t))))
+
+* Come test
+
+=sinopia-law-ert= fa di una legge un test di ERT con il suo nome. I test
+di Sinopia sono quasi tutti così:
+
+#+begin_src emacs-lisp :eval no
+(seq-do #'sinopia-law-ert (seq-mapcat #'sinopia-card-laws sinopia-cards))
+#+end_src
+
+* Che cosa una legge non dice
+
+Che tiene sempre. Dice che ha tenuto sui casi generati, e i generatori
+sono il suo dominio: se non producono mai una stringa vuota, sulla
+stringa vuota la legge tace. Quando restringi un generatore perché una
+legge passi, stai scrivendo un confine: scrivilo anche a parole.
+
+[[file:03-stringhe.org][Avanti: le stringhe che vogliono dire qualcosa]]

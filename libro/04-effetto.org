@@ -1,0 +1,124 @@
+#+title: L'effetto
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Leggere, calcolare, cambiare
+
+Un comando fa tre cose, e di solito le fa mescolate: guarda il buffer,
+decide, scrive, guarda di nuovo. Così non si prova senza un buffer, e
+quando sbaglia ha già scritto a metà.
+
+Qui le tre cose stanno separate.
+
+- =sinopia-snapshot-read= legge il buffer in un valore, l'/istantanea/.
+- Il /piano/ è una funzione tua, dall'istantanea a un /edit/.
+- =sinopia-edit-apply= applica l'edit. È l'unica che tocca il buffer.
+
+* L'edit è un valore
+
+Dice che cosa mettere al posto di che cosa, con le posizioni che il
+testo aveva nell'istantanea. Non ha ancora cambiato niente.
+
+#+begin_src emacs-lisp
+(sinopia-edit 2 4 "X")
+#+end_src
+
+#+RESULTS:
+: ((2 4 "X"))
+
+Che cosa /vuol dire/ si dice senza buffer, da stringa a stringa:
+
+#+begin_src emacs-lisp
+(sinopia-edit-denote (sinopia-edit 2 4 "X") "abcd")
+#+end_src
+
+#+RESULTS:
+: "aXd"
+
+Due edit della stessa istantanea che non si toccano si mettono insieme,
+e l'ordine non conta. Se si toccano, il risultato lo dice:
+
+#+begin_src emacs-lisp
+(list (sinopia-edit-merge (sinopia-edit 5 5 "!") (sinopia-edit 1 2 "A"))
+      (sinopia-edit-merge (sinopia-edit 1 3 "x") (sinopia-edit 2 4 "y")))
+#+end_src
+
+#+RESULTS:
+: ((ok ((1 2 "A") (5 5 "!"))) (err (overlap (1 3 "x") (2 4 "y"))))
+
+* Un comando: ordinare le righe
+
+Il piano, che non tocca niente:
+
+#+begin_src emacs-lisp :results silent
+(defun libro-ordina-righe-piano (istantanea)
+  "L'edit che ordina le righe del testo di ISTANTANEA."
+  (let* ((inizio (sinopia-snapshot-start istantanea))
+         (testo (sinopia-snapshot-text istantanea)))
+    (sinopia-edit inizio (+ inizio (length testo))
+                  (string-join (seq-sort #'string< (split-string testo "\n")) "\n"))))
+#+end_src
+
+Si prova con un'istantanea scritta a mano. Nessun buffer:
+
+#+begin_src emacs-lisp
+(let ((testo "pera\nmela\nuva"))
+  (sinopia-edit-denote (libro-ordina-righe-piano (sinopia-snapshot :text testo))
+                       testo))
+#+end_src
+
+#+RESULTS:
+: "mela
+: pera
+: uva"
+
+Il comando è il piano, applicato:
+
+#+begin_src emacs-lisp :results silent
+(defun libro-ordina-righe ()
+  "Ordina le righe del buffer."
+  (interactive "*")
+  (sinopia-edit-command #'libro-ordina-righe-piano))
+#+end_src
+
+#+begin_src emacs-lisp
+(with-temp-buffer
+  (insert "pera\nmela\nuva")
+  (libro-ordina-righe)
+  (buffer-string))
+#+end_src
+
+#+RESULTS:
+: "mela
+: pera
+: uva"
+
+* Le leggi del bordo
+
+=sinopia-edit-apply= si prova una volta sola, per tutti i comandi che
+verranno. Le sue leggi:
+
+- /fedeltà/: fa al buffer ciò che =sinopia-edit-denote= fa alla stringa,
+  anche in un buffer ristretto, e fuori dal restringimento non cambia
+  niente;
+- /un passo/: un solo =undo= riporta il testo com'era;
+- /tutto o niente/: se a metà qualcosa va storto, non è cambiato niente.
+
+#+begin_src emacs-lisp
+(with-temp-buffer
+  (insert "abcd")
+  (list (car (sinopia-try (lambda () (sinopia-edit-apply '((0 1 "X") (3 4 "Y"))))))
+        (buffer-string)))
+#+end_src
+
+#+RESULTS:
+: (err "abcd")
+
+* Che cosa resta fuori
+
+Il buffer corrente: =sinopia-snapshot-read= e =sinopia-edit-apply= lo
+leggono senza che sia scritto, come tutte le primitive di Emacs.
+L'implicito non si toglie; si tiene in due funzioni sole.
+
+Gli altri effetti (un messaggio, un file, un processo) non ci sono
+ancora. Entreranno allo stesso modo: un valore che dice che cosa fare, e
+una funzione sola che lo fa.

@@ -1,0 +1,148 @@
+#+title: La grande somma
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Un tipo solo
+
+Un linguaggio senza tipi scritti ne ha uno: una somma grandissima.
+Un valore è un numero, /oppure/ una stringa, /oppure/ un simbolo,
+/oppure/ una coppia… Emacs sa sempre in quale parte della somma sta un
+valore, e lo dice:
+
+#+begin_src emacs-lisp
+(seq-map #'cl-type-of (list 3 "tre" 'tre '(3) nil))
+#+end_src
+
+#+RESULTS:
+: (fixnum string symbol cons null)
+
+Di ogni parte contano due cose: come ci si /entra/ e come se ne /esce/.
+Nella coppia si entra con =cons=; se ne esce con =car= e =cdr=. Chi
+entra e subito esce ritrova ciò che aveva; chi esce e rientra ritrova la
+coppia. Un tipo è questo, e nient'altro.
+
+* La scheda
+
+Sinopia lo scrive come un dato, la /scheda/: gli introduttori, e lo
+=split=, che di un valore dice da quale introduttore è entrato e con
+quali argomenti.
+
+#+begin_src emacs-lisp
+(funcall (sinopia-card-split sinopia-pair) (cons 1 2))
+#+end_src
+
+#+RESULTS:
+: (0 1 2)
+
+Lo zero davanti è «il primo introduttore»: la coppia ne ha uno solo. La
+lista ne ha due, vuota oppure un elemento davanti a una lista:
+
+#+begin_src emacs-lisp
+(list (funcall (sinopia-card-split sinopia-list) '())
+      (funcall (sinopia-card-split sinopia-list) '(a b c)))
+#+end_src
+
+#+RESULTS:
+: ((0) (1 a (b c)))
+
+L'eliminatore è uno per tutte le schede: =sinopia-case=, un gestore per
+ogni introduttore, nell'ordine.
+
+#+begin_src emacs-lisp
+(sinopia-case sinopia-list '(a b c)
+              (lambda () 'vuota)
+              (lambda (primo resto) (list primo 'poi resto)))
+#+end_src
+
+#+RESULTS:
+: (a poi (b c))
+
+Tutti i giorni si usa =pcase=, che c'è già. =sinopia-case= serve a dire
+le leggi (capitolo 2).
+
+* Le schede che ci sono
+
+Questa tabella non è scritta: è calcolata dalle schede.
+
+#+begin_src emacs-lisp :results value table
+(seq-map (lambda (card)
+           (list (sinopia-card-name card)
+                 (mapconcat (lambda (intro) (format "%s/%d" (car intro) (length (cadr intro))))
+                            (sinopia-card-intros card) " ")
+                 (length (sinopia-card-laws card))))
+         sinopia-cards)
+#+end_src
+
+#+RESULTS:
+| sinopia-null   | nil/0            | 3 |
+| sinopia-pair   | cons/2           | 3 |
+| sinopia-list   | empty/0 cons/2   | 5 |
+| sinopia-nat    | zero/0 add1/1    | 5 |
+| sinopia-maybe  | nothing/0 just/1 | 5 |
+| sinopia-symbol | intern/1         | 3 |
+| sinopia-string | empty/0 cons/2   | 5 |
+| sinopia-result | ok/1 err/1       | 5 |
+
+Nome, introduttori con il numero di argomenti, leggi.
+
+* Nil, tre volte
+
+=nil= è il falso, è la lista vuota, ed è «non c'è». Sono tre parti
+diverse della somma schiacciate su un valore. Finché non importa, è
+comodo. Importa quando un valore che c'è può essere =nil=:
+
+#+begin_src emacs-lisp
+(list (alist-get 'a '((a . nil)))
+      (alist-get 'z '((a . nil))))
+#+end_src
+
+#+RESULTS:
+: (nil nil)
+
+Non si distinguono. La scheda =sinopia-maybe= li tiene separati con la
+rappresentazione di Bottega: niente è =nil=, qualcosa è la lista di
+quell'unico valore.
+
+#+begin_src emacs-lisp
+(seq-map (lambda (forse)
+           (sinopia-case sinopia-maybe forse
+                         (lambda () 'niente)
+                         (lambda (valore) (list 'ecco valore))))
+         (list nil (list nil) (list 3)))
+#+end_src
+
+#+RESULTS:
+: (niente (ecco nil) (ecco 3))
+
+* Una somma tua
+
+#+begin_src emacs-lisp :results silent
+(sinopia-defdata figura
+  (cerchio raggio)
+  (rettangolo base altezza))
+#+end_src
+
+È l'unica macro di Sinopia, e fa una cosa sola: dà un nome ai
+costruttori, così si trovano con =C-h f=. Un valore è una lista
+qualunque, la stessa che scriverebbe Bottega:
+
+#+begin_src emacs-lisp
+(figura-rettangolo 2 5)
+#+end_src
+
+#+RESULTS:
+: (rettangolo 2 5)
+
+E l'eliminatore è =pcase=:
+
+#+begin_src emacs-lisp
+(seq-map (lambda (figura)
+           (pcase-exhaustive figura
+             (`(cerchio ,raggio) (* 3 raggio raggio))
+             (`(rettangolo ,base ,altezza) (* base altezza))))
+         (list (figura-cerchio 2) (figura-rettangolo 2 5)))
+#+end_src
+
+#+RESULTS:
+: (12 10)
+
+[[file:02-leggi.org][Avanti: le leggi]]

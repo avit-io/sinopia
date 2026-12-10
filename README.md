@@ -1,0 +1,62 @@
+# Sinopia
+
+Emacs Lisp letto da dove si entra e da dove si esce: una libreria piccola e didattica, con le
+leggi come unità di test. Non è un linguaggio sopra Emacs Lisp: dà un nome a ciò che c'è già e lo
+mette alla prova.
+
+La sinopia è il disegno in terra rossa tracciato sull'arriccio, sotto l'intonaco: guida il colore
+e poi non si vede.
+
+```elisp
+;; Una somma: i costruttori sono funzioni, il valore è una lista, l'eliminatore è pcase.
+(sinopia-defdata figura
+  (cerchio raggio)
+  (rettangolo base altezza))
+
+(figura-rettangolo 2 5)                                ; ⇒ (rettangolo 2 5)
+
+;; Le sue leggi non si scrivono: si chiedono, e diventano test.
+(seq-do #'sinopia-law-ert (sinopia-card-laws figura))
+
+;; Una stringa che vuol dire qualcosa si legge in un valore, e si rifà stringa al bordo.
+(sinopia-codec-read sinopia-key "C-x C-f")             ; ⇒ (ok [24 6])
+
+;; Un comando è un piano, puro, e un solo punto dove il buffer cambia.
+(sinopia-edit-denote (sinopia-edit 2 4 "X") "abcd")    ; ⇒ "aXd"
+```
+
+## L'idea
+
+Un linguaggio non tipizzato ha un tipo solo, una grande somma. Tre affermazioni, una forma:
+
+1. **Un tipo è un modo di entrare e un modo di uscire.** Che siano inversi è una legge, e la
+   legge è un test (`sinopia-sum`, `sinopia-law`).
+2. **Una stringa «semantica» è un valore che ha perso l'uscita.** Si lavora sul valore
+   (`sinopia-codec`).
+3. **Un effetto è un valore finché non lo si applica.** Leggi, calcola, applica: il buffer cambia
+   in una funzione sola (`sinopia-edit`).
+
+Il disegno, con le firme e i limiti, è in [docs/design.org](docs/design.org). Il libro, con gli
+esempi valutati, è in [libro/](libro/README.org).
+
+## Provarlo
+
+Serve Emacs 30.1 o più recente, e nient'altro.
+
+```
+make test       # le leggi, come test di ERT
+make compile    # nessun avviso passa
+make libro      # rivaluta gli esempi del libro
+nix flake check # tutto, da zero
+```
+
+In Emacs basta `lisp/` nel `load-path`, o
+`(package-vc-install '(sinopia :url "https://github.com/avit-io/sinopia" :lisp-dir "lisp"))`.
+
+## I parenti
+
+- [Bottega](https://github.com/avit-io/bottega): dove le leggi sono teoremi. Sinopia rappresenta
+  i valori allo stesso modo (`Maybe` è `nil` o una lista di un elemento, un costruttore è
+  `(nome argomento …)`), così un `data` compilato da Bottega e una somma di Sinopia si parlano.
+- [Intonaco](https://github.com/avit-io/intonaco): il metodo (nucleo puro, effetto al bordo) e il
+  controllo delle «parti buone», che Sinopia rispetta (`tools/good-parts.el`).

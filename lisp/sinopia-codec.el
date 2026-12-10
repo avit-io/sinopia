@@ -1,0 +1,126 @@
+;;; sinopia-codec.el --- In place of strings that mean something  -*- lexical-binding: t; -*-
+
+;; Package-Requires: ((emacs "30.1"))
+
+;;; Commentary:
+;; "C-x C-f", "/usr/share/doc", "ls -l 'a b'": strings that mean something are values that have
+;; lost their eliminators.  To take one apart one parses it again, every time, by hand.
+;;
+;; A codec is the pair that gives them back: `sinopia-codec-read', from the string to the value,
+;; and `sinopia-codec-show', from the value to the string.  One works on the value and makes the
+;; string at the edge, where Emacs wants it.  Reading can fail, so it gives a result.
+;;
+;; Nothing is parsed here that Emacs does not parse already: a codec gives a name to a pair
+;; that Emacs has, and a law that says in which sense the pair is one.  Where the functions of
+;; Emacs are not inverse of each other, the law finds it, and the codec says where the border
+;; is.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
+(require 'sinopia-law)
+(require 'sinopia-sum)
+
+(cl-defstruct (sinopia-codec (:constructor sinopia-codec) (:copier nil))
+  "A way of reading a value from a string and of showing it as one.
+PARSE takes the string and gives the value, or signals an error; RENDER takes the
+value and gives the string; GEN generates the values."
+  (name nil :read-only t)
+  (parse nil :read-only t)
+  (render nil :read-only t)
+  (gen nil :read-only t))
+
+(defun sinopia-codec-read (codec string)
+  "Read STRING as CODEC does: (ok VALUE), or (err CONDITION) if it is not one."
+  (sinopia-try (lambda () (funcall (sinopia-codec-parse codec) string))))
+
+(defun sinopia-codec-show (codec value)
+  "The string that CODEC shows VALUE as."
+  (funcall (sinopia-codec-render codec) value))
+
+(defun sinopia-codec-laws (codec)
+  "The laws of CODEC, a list.
+There and back: reading what was shown gives the value.  Settling: a string that
+is read, once shown, is read as the same value; showing normalizes, and once is
+enough."
+  (let ((name (sinopia-codec-name codec))
+        (back (lambda (value)
+                (equal (sinopia-codec-read codec (sinopia-codec-show codec value))
+                       (sinopia-ok value)))))
+    (list (sinopia-law (intern (format "%s-there-and-back" name))
+                       "Reading what was shown gives the value back."
+                       (list (sinopia-codec-gen codec))
+                       back)
+          (sinopia-law (intern (format "%s-settles" name))
+                       "Any string is refused, or read as a value that shows and reads back."
+                       (list (sinopia-gen-string "abC-<> /'\\\n"))
+                       (lambda (string)
+                         (pcase (sinopia-codec-read codec string)
+                           (`(ok ,value) (funcall back value))
+                           (`(err ,_) t)))))))
+
+;;;; Keys: "C-x C-f" and the vector of events
+
+(defconst sinopia-key
+  (sinopia-codec
+   :name 'sinopia-key
+   ;; `key-parse' reads also what `key-valid-p' refuses, and gives something else: ask first.
+   :parse (lambda (string)
+            (if (key-valid-p string)
+                (key-parse string)
+              (signal 'wrong-type-argument (list 'key-valid-p string))))
+   :render #'key-description
+   ;; No empty sequence: `key-valid-p' refuses "", which is how [] is shown.
+   :gen (sinopia-gen-map
+         (lambda (keys) (key-parse (string-join (or keys '("a")) " ")))
+         (sinopia-gen-list (sinopia-gen-element
+                            '("a" "C-x" "C-f" "M-x" "C-M-a" "<f5>" "C-<return>" "SPC" "RET" "TAB")))))
+  "A sequence of keys: the string of `key-valid-p' and the vector of events.")
+
+;;;; Paths: "/usr/share/doc" and the list of its names
+
+(defun sinopia-path--parse (string)
+  "The names of the path STRING, or an error if they would not give STRING back."
+  (let ((names (file-name-split string)))
+    ;; `file-name-split' forgets a doubled slash and the empty path, and reads "/" as three.
+    (if (and names (equal (string-join names "/") string) (not (equal string "/")))
+        names
+      (signal 'wrong-type-argument (list 'sinopia-path string)))))
+
+(defconst sinopia-path
+  (sinopia-codec
+   :name 'sinopia-path
+   :parse #'sinopia-path--parse
+   :render (lambda (names) (string-join names "/"))
+   :gen (sinopia-gen-map
+         (pcase-lambda (`(,absolute ,names ,directory))
+           (append (and absolute '("")) names (and directory '(""))))
+         (sinopia-gen-tuple
+          (list (sinopia-gen-element '(nil t))
+                (sinopia-gen-map (lambda (names) (cons "usr" names))
+                                 (sinopia-gen-list (sinopia-gen-element '("a" "b.txt" "c d" ".."))))
+                (sinopia-gen-element '(nil t))))))
+  "A path: the string, and the list of its names.
+An empty name at the beginning says the path is absolute, one at the end that
+it names a directory.  The root alone, the empty path and a doubled slash are
+not read.")
+
+;;;; Command lines: "ls -l 'a b'" and the list of arguments
+
+(defconst sinopia-argv
+  (sinopia-codec
+   :name 'sinopia-argv
+   :parse #'split-string-shell-command
+   ;; Not `combine-and-quote-strings': it loses the empty argument, and its quotes are not
+   ;; those that `split-string-shell-command' reads.
+   :render (lambda (arguments) (mapconcat #'shell-quote-argument arguments " "))
+   :gen (sinopia-gen-list (sinopia-gen-string "ab '\"\\\n$è")))
+  "A command line: the string for the shell, and the list of its arguments.")
+
+(defconst sinopia-codecs (list sinopia-key sinopia-path sinopia-argv)
+  "The codecs that Sinopia gives.")
+
+(provide 'sinopia-codec)
+;;; sinopia-codec.el ends here
