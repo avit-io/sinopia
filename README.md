@@ -41,7 +41,7 @@ esempi valutati, è in [libro/](libro/README.org).
 
 ## Provarlo
 
-Serve Emacs 30.1 o più recente, e nient'altro.
+Serve Emacs 30.1 o più recente, e nient'altro. La CI lo prova su Emacs 31.1 (nixos-26.11).
 
 ```
 make test       # le leggi, come test di ERT
@@ -50,7 +50,19 @@ make libro      # rivaluta gli esempi del libro
 nix flake check # tutto, da zero
 ```
 
-In Emacs basta `lisp/` nel `load-path`, o
+## Averlo in Emacs
+
+Poi `(require 'sinopia)`.
+
+Con Nix, il flake dà un overlay che aggiunge `sinopia` ai pacchetti di ogni Emacs:
+
+```nix
+inputs.sinopia.url = "github:avit-io/sinopia";
+# nixpkgs.overlays = [ sinopia.overlays.default ];
+emacs.pkgs.withPackages (epkgs: [ epkgs.sinopia ])
+```
+
+Senza Nix basta `lisp/` nel `load-path`, o
 `(package-vc-install '(sinopia :url "https://github.com/avit-io/sinopia" :lisp-dir "lisp"))`.
 
 ## I parenti
