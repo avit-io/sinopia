@@ -59,7 +59,7 @@ split : valore → (indice . argomenti)          ; l'uscita, uno strato solo
 sinopia-case      : Card × valore × gestore… → risultato
 sinopia-card-gen  : Card → Gen valore
 sinopia-card-laws : Card → List Law
-sinopia-data      : nome × costruttori → Card
+sinopia-data      : nome × costruttori × [funzioni] → Card
 sinopia-defdata   : macro: i costruttori come defun, la scheda come defconst
 sinopia-ok, sinopia-err : valore → Result
 sinopia-try       : thunk → Result              ; condition-case reso valore
@@ -68,11 +68,13 @@ sinopia-try       : thunk → Result              ; condition-case reso valore
 Le leggi generate, per ogni introduttore =i=:
 
 - appartenenza: =(pred (intro_i a…))=
-- β: =(split (intro_i a…)) = (i a…)=
+- β: =(sinopia-case (intro_i a…) dice_0 … dice_n) = (i a…)=, dove =dice_j=
+  rende =(j argomenti…)=: una legge sola prova =split= e l'eliminatore
 
 e una per la scheda:
 
-- η: =(apply intro_i a…) = v= dove =(i a…) = (split v)=
+- η: =(apply intro_i a…) = v= dove =(i a…) = (split v)=, per ogni =v= che
+  =pred= accetta: quelli degli introduttori e valori qualunque
 
 Schede: =null=, =pair=, =list=, =nat=, =maybe=, =symbol=, =string=,
 =result=. =list=, =nat= e =string= sono /viste/: una scheda è un

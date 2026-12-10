@@ -67,7 +67,10 @@ Sono le stesse per ogni scheda, e quindi non si scrivono: si chiedono.
 
 - /in/: ciò che un introduttore costruisce è del tipo;
 - /beta/: chi entra e subito esce ritrova gli argomenti;
-- /eta/: chi esce e rientra ritrova il valore.
+- /eta/: chi esce e rientra ritrova il valore. Vale per ogni valore che il
+  predicato accetta, anche se nessun introduttore l'ha costruito: così un
+  predicato troppo largo si vede. È η che ha tolto dalle stringhe i byte
+  grezzi: ="\300"= esce come =192= e rientra come un'altra stringa.
 
 * Una scheda sbagliata
 
@@ -86,7 +89,7 @@ tengono, ciascuna con il suo caso:
 #+end_src
 
 #+RESULTS:
-: ((storta-cons-beta (0 foo)) (storta-eta ((0 . t))))
+: ((storta-cons-beta (0 foo)) (storta-eta ((c . foo))))
 
 * Come test
 

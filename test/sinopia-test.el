@@ -89,6 +89,29 @@
          (failed (seq-filter #'sinopia-law-check (sinopia-card-laws wrong))))
     (should (equal (seq-map #'sinopia-law-name failed) '(wrong-cons-beta wrong-eta)))))
 
+(ert-deftest sinopia-eta-sees-a-value-no-introducer-built ()
+  "A predicate that takes too much: eta leaves with a value the introducers never made."
+  (let ((wide (sinopia-card :name (quote wide)
+                            :pred #'always
+                            :intros (sinopia-card-intros sinopia-null)
+                            :split (lambda (_) (list 0)))))
+    (should (equal (seq-map #'sinopia-law-name
+                            (seq-filter #'sinopia-law-check (sinopia-card-laws wide)))
+                   '(wide-eta)))))
+
+(ert-deftest sinopia-string-is-made-of-characters ()
+  "The raw byte that eta would not give back is not of the type; plain ASCII is."
+  (should-not (funcall (sinopia-card-pred sinopia-string) "\300"))
+  (should (funcall (sinopia-card-pred sinopia-string) (string-to-unibyte "abc")))
+  (should (funcall (sinopia-card-pred sinopia-string) "è")))
+
+(ert-deftest sinopia-defdata-laws-are-on-the-named-constructors ()
+  (should (equal (seq-map (lambda (intro) (nth 2 intro)) (sinopia-card-intros sinopia-test-shape))
+                 (list #'sinopia-test-shape-circle #'sinopia-test-shape-rect))))
+
+(ert-deftest sinopia-case-wants-a-handler-for-each-introducer ()
+  (should-error (sinopia-case sinopia-maybe nil #'list)))
+
 (ert-deftest sinopia-maybe-keeps-a-nil-that-is-there ()
   (should (equal (sinopia-case sinopia-maybe (list nil) (lambda () 'nothing) #'list)
                  '(nil)))
