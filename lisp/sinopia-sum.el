@@ -40,6 +40,9 @@ arguments."
   "Eliminate VALUE, of the type of CARD: one of HANDLERS for each introducer.
 They are in the order of the introducers.  The handler of the introducer VALUE
 came from is applied to its arguments."
+  (unless (= (length handlers) (length (sinopia-card-intros card)))
+    (error "`%s' has %d introducers, and %d handlers were given"
+           (sinopia-card-name card) (length (sinopia-card-intros card)) (length handlers)))
   (pcase-let ((`(,index . ,arguments) (funcall (sinopia-card-split card) value)))
     (apply (nth index handlers) arguments)))
 
@@ -53,35 +56,41 @@ came from is applied to its arguments."
 
 (defun sinopia-card-laws (card)
   "The laws of CARD, a list: for each introducer membership and beta, then eta.
-Membership: what an introducer builds is of the type.  Beta: leaving right after
-entering gives back the introducer and its arguments.  Eta: entering again with
-what one left with gives back the value."
-  (let ((name (sinopia-card-name card))
-        (split (sinopia-card-split card))
-        (intros (sinopia-card-intros card)))
+Membership: what an introducer builds is of the type.  Beta: eliminating with
+`sinopia-case' right after entering gives back the introducer and its arguments.
+Eta: entering again with what one left with gives back the value, and this for
+any value the predicate takes, also one that no introducer built."
+  (let* ((name (sinopia-card-name card))
+         (pred (sinopia-card-pred card))
+         (intros (sinopia-card-intros card))
+         ;; A handler for each introducer, which says which one it is and what it was given.
+         (tellers (seq-map-indexed (lambda (_ index) (lambda (&rest arguments) (cons index arguments)))
+                                   intros)))
     (append
-     (seq-mapcat
-      #'identity
+     (apply
+      #'append
       (seq-map-indexed
        (pcase-lambda (`(,intro ,gens ,function) index)
          (list (sinopia-law (intern (format "%s-%s-in" name intro))
                             (format "What `%s' builds is a `%s'." intro name)
                             gens
                             (lambda (&rest arguments)
-                              (funcall (sinopia-card-pred card) (apply function arguments))))
+                              (funcall pred (apply function arguments))))
                (sinopia-law (intern (format "%s-%s-beta" name intro))
                             (format "Splitting what `%s' builds gives back its arguments." intro)
                             gens
                             (lambda (&rest arguments)
-                              (equal (funcall split (apply function arguments))
+                              (equal (apply #'sinopia-case card (apply function arguments) tellers)
                                      (cons index arguments))))))
        intros))
      (list (sinopia-law (intern (format "%s-eta" name))
                         (format "A `%s' is what its introducer builds from its split." name)
-                        (list (sinopia-card-gen card))
+                        (list (sinopia-gen-one-of (list (sinopia-card-gen card) (sinopia-gen-any))))
                         (lambda (value)
-                          (pcase-let ((`(,index . ,arguments) (funcall split value)))
-                            (equal (apply (nth 2 (nth index intros)) arguments) value))))))))
+                          (or (not (funcall pred value))
+                              (pcase-let ((`(,index . ,arguments)
+                                           (apply #'sinopia-case card value tellers)))
+                                (equal (apply (nth 2 (nth index intros)) arguments) value)))))))))
 
 ;;;; The cards of what Emacs Lisp already has
 
@@ -142,7 +151,10 @@ back.")
 
 (defconst sinopia-string
   (sinopia-card :name 'sinopia-string
-                :pred #'stringp
+                ;; A unibyte string with a byte over 127 is not made of characters: `aref' gives
+                ;; 192 for "\300", and (string 192) is another string.  Eta found it.
+                :pred (lambda (value)
+                        (and (stringp value) (equal value (string-to-multibyte value))))
                 :intros (list (list 'empty nil (lambda () ""))
                               (list 'cons
                                     (list (sinopia-gen-element "abc \nè") (sinopia-gen-string))
@@ -151,15 +163,18 @@ back.")
                          (if (string-empty-p string)
                              (list 0)
                            (list 1 (aref string 0) (substring string 1)))))
-  "The string as a list of characters: empty, or a character before a string.")
+  "The string as a list of characters: empty, or a character before a string.
+A unibyte string of raw bytes is not one.")
 
 ;;;; Sums of one's own
 
-(defun sinopia-data (name constructors)
+(defun sinopia-data (name constructors &optional functions)
   "The card of the sum NAME with CONSTRUCTORS, each a list (TAG FIELD ...).
 A value of the sum is the list (TAG ARGUMENT ...), as in Bottega.
-ponytail: a field is generated as any value; give the fields generators when a
-law needs to know more about them."
+FUNCTIONS, one for each constructor, are the introducers; without them each
+builds its list.
+Each field is generated as any value."
+  ;; ponytail: give the fields generators when a law needs to know more about them.
   (let ((tags (seq-map #'car constructors)))
     (sinopia-card
      :name name
@@ -167,11 +182,12 @@ law needs to know more about them."
              (and (proper-list-p value)
                   (let ((constructor (assq (car value) constructors)))
                     (and constructor (= (length value) (length constructor))))))
-     :intros (seq-map (pcase-lambda (`(,tag . ,fields))
-                        (list tag
-                              (seq-map (lambda (_) (sinopia-gen-any)) fields)
-                              (lambda (&rest arguments) (cons tag arguments))))
-                      constructors)
+     :intros (seq-map-indexed
+              (pcase-lambda (`(,tag . ,fields) index)
+                (list tag
+                      (seq-map (lambda (_) (sinopia-gen-any)) fields)
+                      (or (nth index functions) (lambda (&rest arguments) (cons tag arguments)))))
+              constructors)
      :split (lambda (value) (cons (seq-position tags (car value)) (cdr value))))))
 
 (defmacro sinopia-defdata (name &rest constructors)
@@ -190,7 +206,11 @@ name, which can be looked up and found."
                                                           fields)))
                      (list ',tag ,@fields)))
                 constructors)
-     (defconst ,name (sinopia-data ',name ',constructors)
+     (defconst ,name
+       (sinopia-data ',name ',constructors
+                     (list ,@(seq-map (lambda (constructor)
+                                        `#',(intern (format "%s-%s" name (car constructor))))
+                                      constructors)))
        ,(format "The card of the sum `%s'." name))))
 
 ;;;; The result: a value, or the reason there is none
@@ -204,13 +224,7 @@ name, which can be looked up and found."
   (list 'err reason))
 
 (defconst sinopia-result
-  (sinopia-card :name 'sinopia-result
-                :pred (lambda (value)
-                        (and (proper-list-p value) (= (length value) 2)
-                             (memq (car value) '(ok err)) t))
-                :intros (list (list 'ok (list (sinopia-gen-any)) #'sinopia-ok)
-                              (list 'err (list (sinopia-gen-any)) #'sinopia-err))
-                :split (lambda (result) (list (if (eq (car result) 'ok) 0 1) (cadr result))))
+  (sinopia-data 'sinopia-result '((ok value) (err reason)) (list #'sinopia-ok #'sinopia-err))
   "The result: (ok VALUE) or (err REASON).")
 
 (defun sinopia-try (thunk)
