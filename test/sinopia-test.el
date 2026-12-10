@@ -9,7 +9,7 @@
 ;;; Code:
 
 (require 'ert)
-(require 'cl-lib)
+(require 'seq)
 (require 'sinopia-law)
 (require 'sinopia-sum)
 (require 'sinopia-codec)
@@ -104,6 +104,14 @@
   (should-not (funcall (sinopia-card-pred sinopia-string) "\300"))
   (should (funcall (sinopia-card-pred sinopia-string) (string-to-unibyte "abc")))
   (should (funcall (sinopia-card-pred sinopia-string) "è")))
+
+(ert-deftest sinopia-predicates-keep-out-what-is-not-of-the-type ()
+  (let ((shape (sinopia-card-pred sinopia-test-shape))
+        (symbol (sinopia-card-pred sinopia-symbol)))
+    (should (funcall shape '(circle 2)))
+    (should-not (seq-some shape '(nil (circle) (circle 1 2) (circle . 2) (square 1))))
+    (should (seq-every-p symbol '(foo nil)))
+    (should-not (funcall symbol (make-symbol "foo")))))
 
 (ert-deftest sinopia-defdata-laws-are-on-the-named-constructors ()
   (should (equal (seq-map (lambda (intro) (nth 2 intro)) (sinopia-card-intros sinopia-test-shape))
@@ -224,7 +232,7 @@ Also in a narrowed buffer, and what is outside stays as it was."
 (ert-deftest sinopia-edit-denote-examples ()
   (should (equal (sinopia-edit-denote sinopia-edit-none "abcd") "abcd"))
   (should (equal (sinopia-edit-denote (sinopia-edit 2 4 "X") "abcd") "aXd"))
-  ;; An insertion and a replacement at the same position: the insertion comes first.
+  ;; Two edits far apart, given in the other order: the merge puts them in theirs.
   (should (equal (sinopia-test--then
                   (sinopia-edit-merge (sinopia-edit 5 5 "!") (sinopia-edit 1 2 "A"))
                   (lambda (edit) (sinopia-edit-denote edit "abcd")))
