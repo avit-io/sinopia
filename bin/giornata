@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run an Emacs Lisp script whose first line is #!/usr/bin/env giornata, with the Sinopia of this
+# repository.  What follows -- is the script and its arguments: Emacs takes none for its own.
+here=$(dirname "$(realpath "$0")")
+exec "${EMACS:-emacs}" -Q --batch -L "$here/../lisp" -l sinopia-effect -f sinopia-script-run -- "$@"

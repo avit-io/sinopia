@@ -119,6 +119,6 @@ Il buffer corrente: =sinopia-snapshot-read= e =sinopia-edit-apply= lo
 leggono senza che sia scritto, come tutte le primitive di Emacs.
 L'implicito non si toglie; si tiene in due funzioni sole.
 
-Gli altri effetti (un messaggio, un file, un processo) non ci sono
-ancora. Entreranno allo stesso modo: un valore che dice che cosa fare, e
-una funzione sola che lo fa.
+Gli altri effetti (ciò che si stampa, un file, un processo) entrano allo
+stesso modo: un valore che dice che cosa fare, e una funzione sola che lo
+fa. Sono nel [[file:05-giornata.org][capitolo che segue]].

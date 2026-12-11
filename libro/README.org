@@ -23,6 +23,7 @@ sia ancora vero. Con =C-c C-c= dentro un esempio lo valuti tu.
 2. [[file:02-leggi.org][Le leggi]]: che entrare e uscire siano inversi si prova, non si spera.
 3. [[file:03-stringhe.org][Le stringhe che vogliono dire qualcosa]]: un valore che ha perso l'uscita.
 4. [[file:04-effetto.org][L'effetto]]: un valore anche lui, finché non lo si applica.
+5. [[file:05-giornata.org][Uno script è una giornata]]: il piano, il mondo finto, e un solo punto dove il mondo cambia.
 
 * Che cosa non è
 

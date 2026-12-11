@@ -14,6 +14,7 @@
 (require 'sinopia-sum)
 (require 'sinopia-codec)
 (require 'sinopia-edit)
+(require 'sinopia-effect)
 (load (expand-file-name "../tools/good-parts.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 
 (defconst sinopia-test--root
@@ -143,7 +144,9 @@
   (should (equal (sinopia-codec-read sinopia-path "/usr/share/") '(ok ("" "usr" "share" ""))))
   (should (equal (car (sinopia-codec-read sinopia-path "a//b")) 'err))
   (should (equal (sinopia-codec-read sinopia-argv "ls -l 'a b'") '(ok ("ls" "-l" "a b"))))
-  (should (equal (sinopia-codec-show sinopia-argv '("ls" "a b" "")) "ls a\\ b ''")))
+  (should (equal (sinopia-codec-show sinopia-argv '("ls" "a b" "")) "ls a\\ b ''"))
+  (should (equal (sinopia-codec-read sinopia-lines "a\n\nb\n") '(ok ("a" "" "b"))))
+  (should (equal (car (sinopia-codec-read sinopia-lines "a\nb")) 'err)))
 
 ;;;; Edits
 
@@ -283,6 +286,184 @@ Also in a narrowed buffer, and what is outside stays as it was."
     (insert "pera\nmela\nuva")
     (sinopia-test-sort-lines)
     (should (equal (buffer-string) "mela\npera\nuva"))))
+
+;;;; Effects: a plan, what it means, and the one place that does it
+
+(seq-do #'sinopia-law-ert (sinopia-card-laws sinopia-effect))
+
+(defun sinopia-test--gen-plan ()
+  "A generator of plans that print, write and read a few files, and leave."
+  (let ((path (sinopia-gen-element '("a" "b" "c d")))
+        (text (sinopia-gen-string)))
+    (sinopia-gen-list
+     (sinopia-gen-one-of
+      (list (sinopia-gen-map #'sinopia-effect-out text)
+            (sinopia-gen-map #'sinopia-effect-say text)
+            (sinopia-gen-map (lambda (arguments) (apply #'sinopia-effect-write arguments))
+                             (sinopia-gen-tuple (list path text)))
+            ;; What was read is printed, and written again somewhere else, so that it shows.
+            (sinopia-gen-map
+             (pcase-lambda (`(,from ,to))
+               (sinopia-effect-read
+                from (lambda (read)
+                       (list (sinopia-effect-out (format "%S" read))
+                             (sinopia-effect-write to (format "%S" read))))))
+             (sinopia-gen-tuple (list path path)))
+            ;; Not often, or little would be done after it.
+            (sinopia-gen-map (lambda (n) (if (< n 14) (sinopia-effect-out "") (sinopia-effect-exit n)))
+                             (sinopia-gen-nat)))))))
+
+(defun sinopia-test--perform-in-a-directory (plan)
+  "Do PLAN in a new directory: (OUT ERR CODE FILES), as `sinopia-effect-denote' gives."
+  (let ((default-directory (file-name-as-directory (make-temp-file "sinopia-test" t))))
+    (unwind-protect
+        (pcase-let ((`(,out ,err ,code . ,_) (sinopia-effect-perform plan)))
+          (list out err code
+                (seq-map (lambda (file)
+                           (cons file (with-temp-buffer
+                                        (let ((coding-system-for-read 'utf-8-unix))
+                                          (insert-file-contents file))
+                                        (buffer-string))))
+                         (directory-files default-directory nil "\\`[^.]"))))
+      (delete-directory default-directory t))))
+
+(sinopia-law-ert
+ (sinopia-law 'sinopia-effect-perform-is-faithful
+              "Performing does to an empty directory what the meaning does to no files."
+              (list (sinopia-test--gen-plan))
+              (lambda (plan)
+                (equal (sinopia-test--perform-in-a-directory plan)
+                       (sinopia-effect-denote plan)))))
+
+(ert-deftest sinopia-effect-denote-examples ()
+  (let ((show (lambda (read) (list (sinopia-effect-out (format "%S" read))))))
+    (should (equal (sinopia-effect-denote nil) '("" "" 0 nil)))
+    ;; What a reading goes on with comes before the rest, and exit leaves the rest undone.
+    (should (equal (sinopia-effect-denote
+                    (list (sinopia-effect-read "b" (lambda (_) (list (sinopia-effect-out "1"))))
+                          (sinopia-effect-out "2")
+                          (sinopia-effect-write "a" "new")
+                          (sinopia-effect-exit 3)
+                          (sinopia-effect-out "never"))
+                    '(:files (("b" . "B") ("a" . "old"))))
+                   '("12" "" 3 (("a" . "new") ("b" . "B")))))
+    (should (equal (car (sinopia-effect-denote (list (sinopia-effect-read "a" show))))
+                   "(err (file-missing \"a\"))"))
+    (should (equal (car (sinopia-effect-denote
+                         (list (sinopia-effect-run '("git" "ls-files") show)
+                               (sinopia-effect-run '("git" "status") show))
+                         '(:commands ((("git" "ls-files") . (ok "a\n"))))))
+                   "(ok \"a\n\")(err (no-answer (\"git\" \"status\")))"))
+    (should-error (sinopia-effect-denote '((sing "la"))))))
+
+(ert-deftest sinopia-effect-perform-runs-a-command-without-a-shell ()
+  "The arguments are a list: a space, a quote and a dollar arrive as they are."
+  (let* ((show (lambda (read) (list (sinopia-effect-out (format "%S" read)))))
+         (plan (list (sinopia-effect-run '("printf" "%s|" "a b" "'$HOME") show)
+                     (sinopia-effect-run '("sh" "-c" "echo no >&2; exit 3") show))))
+    (should (equal (sinopia-effect-perform plan)
+                   '("(ok \"a b|'$HOME|\")(err (exit 3 \"no\n\"))" "" 0 nil)))
+    ;; The same plan, with the answers given: the meaning does not run anything.
+    (should (equal (sinopia-effect-denote
+                    plan '(:commands ((("printf" "%s|" "a b" "'$HOME") . (ok "a b|'$HOME|"))
+                                      (("sh" "-c" "echo no >&2; exit 3") . (err (exit 3 "no\n"))))))
+                   '("(ok \"a b|'$HOME|\")(err (exit 3 \"no\n\"))" "" 0 nil)))
+    (should (equal (car (read (car (sinopia-effect-perform
+                                     (list (sinopia-effect-run '("sinopia-no-such-program") show))))))
+                   'err))))
+
+;;;; A script, from the plan to the process
+
+(defconst sinopia-test--conta (expand-file-name "test/giornata/conta.el" sinopia-test--root)
+  "The script of the example.")
+
+(ert-deftest sinopia-a-script-is-tested-without-a-disk ()
+  "The plan of the example, on files that are an alist."
+  ;; Loading the script would run it: here its last line does nothing.
+  (cl-letf (((symbol-function 'sinopia-script-main) #'ignore))
+    (load sinopia-test--conta nil t t))
+  (let ((files '(:files (("a" . "TODO one\nnothing\nTODO two\n") ("cut" . "TODO")))))
+    (should (equal (sinopia-effect-denote (conta-plan (sinopia-script-input :argv '("a" "a"))) files)
+                   (list "2 a\n2 a\n" "" 0 (plist-get files :files))))
+    (should (equal (seq-take (sinopia-effect-denote
+                              (conta-plan (sinopia-script-input :argv '("a" "cut" "a"))) files)
+                             3)
+                   '("2 a\n" "cut: the last line does not end\n" 1)))
+    (should (equal (seq-take (sinopia-effect-denote (conta-plan (sinopia-script-input))) 3)
+                   '("" "usage: conta FILE...\n" 2)))))
+
+(defun sinopia-test--giornata (script &rest arguments)
+  "Run SCRIPT with ARGUMENTS through bin/giornata: the list (CODE OUT ERR).
+SCRIPT is a file, or the text of one to make."
+  (let* ((directory (file-name-as-directory (make-temp-file "sinopia-test" t)))
+         (errors (expand-file-name "errors" directory))
+         (file (if (file-exists-p script) script (expand-file-name "script.el" directory)))
+         (process-environment
+          (cons (concat "EMACS=" (expand-file-name invocation-name invocation-directory))
+                (seq-remove (lambda (variable) (string-prefix-p "GIORNATA_DEBUG=" variable))
+                            process-environment))))
+    (unwind-protect
+        (with-temp-buffer
+          (unless (file-exists-p script) (write-region script nil file nil 'silent))
+          (let ((code (apply #'call-process (expand-file-name "bin/giornata" sinopia-test--root)
+                             nil (list t errors) nil file arguments)))
+            (list code (buffer-string)
+                  (with-temp-buffer (insert-file-contents errors) (buffer-string)))))
+      (delete-directory directory t))))
+
+(ert-deftest sinopia-giornata-gives-the-arguments-as-they-are ()
+  "What Emacs would take for itself, and an argument with a space, reach the script."
+  (should (equal (sinopia-test--giornata
+                  (concat "#!/usr/bin/env giornata\n;;; -*- lexical-binding: t -*-\n"
+                          "(sinopia-script-main (lambda (input) (list (sinopia-effect-out"
+                          " (format \"%S\" (sinopia-script-input-argv input))))))\n")
+                  "--version" "-h" "a b" "--" "")
+                 '(0 "(\"--version\" \"-h\" \"a b\" \"--\" \"\")" ""))))
+
+(ert-deftest sinopia-giornata-runs-the-example ()
+  "The script counts itself: it says TODO three times."
+  (should (equal (sinopia-test--giornata sinopia-test--conta sinopia-test--conta)
+                 (list 0 (format "3 %s\n" sinopia-test--conta) "")))
+  (should (equal (sinopia-test--giornata sinopia-test--conta "--version")
+                 '(1 "" "--version: cannot be read\n"))))
+
+(ert-deftest sinopia-giornata-is-lexical-and-leaves-with-the-code-of-the-plan ()
+  "The cookie is on the second line, after the #! of the first."
+  (should (equal (sinopia-test--giornata
+                  (concat "#!/usr/bin/env giornata\n;;; -*- lexical-binding: t -*-\n"
+                          "(sinopia-script-main (lambda (_) (list (sinopia-effect-out"
+                          " (format \"%s è\" lexical-binding)) (sinopia-effect-exit 7))))\n"))
+                 '(7 "t è" ""))))
+
+(ert-deftest sinopia-giornata-refuses-a-script-that-is-not-lexical ()
+  (pcase-let ((`(,code ,out ,err) (sinopia-test--giornata "(princ 1)\n")))
+    (should (equal (list code out) '(2 "")))
+    (should (string-match-p "no lexical-binding: t in the first two lines" err))))
+
+(ert-deftest sinopia-giornata-keeps-what-was-printed-before-an-error ()
+  "A write that cannot be done: what the plan had printed is there, and the code is 1."
+  (pcase-let ((`(,code ,out ,err)
+               (sinopia-test--giornata
+                (concat ";;; -*- lexical-binding: t -*-\n"
+                        "(sinopia-script-main (lambda (_) (list (sinopia-effect-out \"before\")"
+                        " (sinopia-effect-say \"said\n\")"
+                        " (sinopia-effect-write \"/sinopia-no-such-directory/a\" \"\")"
+                        " (sinopia-effect-out \"after\"))))\n"))))
+    (should (equal (list code out) '(1 "before")))
+    (should (string-prefix-p "said\n" err))
+    (should (equal (length (split-string err "\n" t)) 2))))
+
+(ert-deftest sinopia-effect-perform-gives-what-is-printed-as-it-comes ()
+  (let* ((seen (list nil))
+         (result (sinopia-effect-perform
+                  (list (sinopia-effect-out "a") (sinopia-effect-say "b") (sinopia-effect-out "c"))
+                  (lambda (channel text) (setcar seen (cons (list channel text) (car seen)))))))
+    (should (equal result '("ac" "b" 0 nil)))
+    (should (equal (reverse (car seen)) '((out "a") (say "b") (out "c"))))))
+
+(ert-deftest sinopia-giornata-makes-one-line-of-an-error ()
+  (should (equal (sinopia-test--giornata ";;; -*- lexical-binding: t -*-\n(error \"boom\")\n")
+                 '(1 "" "boom\n"))))
 
 ;;;; The good parts
 

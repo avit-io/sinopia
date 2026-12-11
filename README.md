@@ -23,6 +23,10 @@ e poi non si vede.
 
 ;; Un comando è un piano, puro, e un solo punto dove il buffer cambia.
 (sinopia-edit-denote (sinopia-edit 2 4 "X") "abcd")    ; ⇒ "aXd"
+
+;; Uno script anche: una lista di effetti, che si prova senza disco.
+(sinopia-effect-denote (list (sinopia-effect-write "a" "ciao\n")))
+                                                       ; ⇒ ("" "" 0 (("a" . "ciao\n")))
 ```
 
 ## L'idea
@@ -34,7 +38,7 @@ Un linguaggio non tipizzato ha un tipo solo, una grande somma. Tre affermazioni,
 2. **Una stringa «semantica» è un valore che ha perso l'uscita.** Si lavora sul valore
    (`sinopia-codec`).
 3. **Un effetto è un valore finché non lo si applica.** Leggi, calcola, applica: il buffer cambia
-   in una funzione sola (`sinopia-edit`).
+   in una funzione sola (`sinopia-edit`), e il mondo di uno script in un'altra (`sinopia-effect`).
 
 Il disegno, con le firme e i limiti, è in [docs/design.org](docs/design.org). Il libro, con gli
 esempi valutati, è in [libro/](libro/README.org).
@@ -64,6 +68,22 @@ emacs.pkgs.withPackages (epkgs: [ epkgs.sinopia ])
 
 Senza Nix basta `lisp/` nel `load-path`, o
 `(package-vc-install '(sinopia :url "https://github.com/avit-io/sinopia" :lisp-dir "lisp"))`.
+
+## Uno script
+
+Una *giornata* è la porzione d'affresco dipinta in un giorno. Uno script comincia così, e
+`giornata` lo esegue con gli argomenti intatti (`--version` è dello script, non di Emacs):
+
+```elisp
+#!/usr/bin/env giornata
+;;; -*- lexical-binding: t -*-
+(sinopia-script-main
+ (lambda (ingresso)
+   (list (sinopia-effect-out (format "%S\n" (sinopia-script-input-argv ingresso))))))
+```
+
+`giornata` è `bin/giornata` in un checkout, oppure `nix run github:avit-io/sinopia#giornata`.
+Un esempio con le sue prove è in [test/giornata/conta.el](test/giornata/conta.el).
 
 ## I parenti
 

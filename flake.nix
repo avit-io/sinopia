@@ -22,7 +22,16 @@
         });
       };
 
-      packages.${system}.default = pkgs.emacs-nox.pkgs.sinopia;
+      packages.${system} = {
+        default = pkgs.emacs-nox.pkgs.sinopia;
+
+        # What `#!/usr/bin/env giornata` finds: an Emacs that has Sinopia, running the script
+        # that follows. bin/giornata does the same with the Sinopia of a checkout.
+        giornata = pkgs.writeShellScriptBin "giornata" ''
+          exec ${pkgs.emacs-nox.pkgs.withPackages (epkgs: [ epkgs.sinopia ])}/bin/emacs \
+            -Q --batch -l sinopia-effect -f sinopia-script-run -- "$@"
+        '';
+      };
 
       checks.${system} = {
         # No warning is let through, the laws as tests, and the book's examples evaluated again.
@@ -30,7 +39,7 @@
           {
             src = pkgs.lib.fileset.toSource {
               root = ./.;
-              fileset = pkgs.lib.fileset.unions [ ./lisp ./test ./libro ./tools ];
+              fileset = pkgs.lib.fileset.unions [ ./bin ./lisp ./test ./libro ./tools ];
             };
             nativeBuildInputs = [ pkgs.emacs-nox ];
           } ''
@@ -48,6 +57,14 @@
           { nativeBuildInputs = [ (pkgs.emacs-nox.pkgs.withPackages (epkgs: [ epkgs.sinopia ])) ]; } ''
           export HOME=$TMPDIR
           emacs --batch --eval "(progn (require 'sinopia) (princ (sinopia-codec-read sinopia-key \"C-x C-f\")))"
+          touch $out
+        '';
+
+        # The launcher, as a script finds it: the arguments are the script's, not Emacs's.
+        giornata = pkgs.runCommand "sinopia-test-giornata"
+          { nativeBuildInputs = [ self.packages.${system}.giornata ]; } ''
+          export HOME=$TMPDIR
+          test "$(giornata ${./test/giornata/conta.el} --version 2>&1 || true)" = "--version: cannot be read"
           touch $out
         '';
       };
