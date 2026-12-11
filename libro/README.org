@@ -27,10 +27,11 @@ sia ancora vero. Con =C-c C-c= dentro un esempio lo valuti tu.
 
 * La guida
 
-[[file:guida.org][La guida]] non è un capitolo e non ha numero. I capitoli dicono perché;
-la guida dice che cosa scrivere, caso per caso, a chi ha dei dati suoi,
-un comando o uno script da fare. Si legge dopo i capitoli, o subito se
-si ha fretta: a ogni passo rimanda a quello che spiega.
+[[file:guida.org][La guida]] non è un capitolo e non ha numero. I capitoli partono
+dall'idea; la guida parte dal codice che si ha già, scritto come si
+scrive di solito (una funzione sulle stringhe, un comando, uno script), e
+lo porta a Sinopia un passo alla volta. Si legge dopo i capitoli, o
+subito se si ha fretta: a ogni passo rimanda a quello che spiega.
 
 * Che cosa non è
 
