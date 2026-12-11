@@ -136,6 +136,72 @@ not read.")
 Every line ends with a newline, the last one too: the empty string is no lines,
 and a text that does not end with a newline is not read.")
 
+;;;; Options: ("--all" "--to=x" "--" "a") and what was asked
+
+(defun sinopia-flags-parse (spec argv)
+  "Read the list of arguments ARGV as SPEC says: the list (OPTIONS ARGUMENTS).
+SPEC is a list of (NAME KIND DOC): NAME is a symbol, and KIND is `flag' for
+--NAME or `value' for --NAME=VALUE and --NAME VALUE.  OPTIONS is an alist from
+the names given to t or to the value, in the order of SPEC; of one given twice
+the last stays.  ARGUMENTS are the others, in their order; after -- all are.
+An option that SPEC does not have, a flag with a value and a value that is not
+there are errors."
+  (named-let next ((rest argv) (options nil) (arguments nil))
+    (pcase rest
+      ((or 'nil `("--" . ,_))
+       (list (seq-keep (lambda (entry) (assq (car entry) options)) spec)
+             (append (reverse arguments) (cdr rest))))
+      (`(,(and argument (pred (string-prefix-p "--"))) . ,more)
+       (pcase-let* ((equals (string-search "=" argument))
+                    (name (intern (substring argument 2 equals)))
+                    (value (and equals (substring argument (1+ equals))))
+                    (`(,_ ,kind . ,_) (assq name spec)))
+         (cond ((and (eq kind 'flag) (not value)) (next more (cons (cons name t) options) arguments))
+               ((eq kind 'flag) (error "--%s takes no value" name))
+               ((and (eq kind 'value) value) (next more (cons (cons name value) options) arguments))
+               ((and (eq kind 'value) more)
+                (next (cdr more) (cons (cons name (car more)) options) arguments))
+               ((eq kind 'value) (error "--%s wants a value" name))
+               (t (error "Unknown option %s" argument)))))
+      (`(,argument . ,more) (next more options (cons argument arguments))))))
+
+(defun sinopia-flags-show (value)
+  "The list of arguments that says VALUE, a list (OPTIONS ARGUMENTS).
+The options first, each as one argument, then -- and the others if there are."
+  (pcase-let ((`(,options ,arguments) value))
+    (append (seq-map (pcase-lambda (`(,name . ,given))
+                       (if (eq given t) (format "--%s" name) (format "--%s=%s" name given)))
+                     options)
+            (and arguments (cons "--" arguments)))))
+
+(defun sinopia-flags-usage (spec &optional indent)
+  "The lines that tell the options of SPEC, each after INDENT."
+  (mapconcat (pcase-lambda (`(,name ,kind ,doc))
+               (format "%s--%s%s  %s\n" (or indent "") name (if (eq kind 'value) "=VALUE" "") doc))
+             spec))
+
+(defun sinopia-flags-codec (name spec)
+  "The codec NAME of the command lines that SPEC reads.
+It is `sinopia-argv' and then `sinopia-flags-parse': from the string for the
+shell to the options, and back."
+  (sinopia-codec
+   :name name
+   :parse (lambda (string)
+            (sinopia-flags-parse spec (funcall (sinopia-codec-parse sinopia-argv) string)))
+   :render (lambda (value) (sinopia-codec-show sinopia-argv (sinopia-flags-show value)))
+   :gen (sinopia-gen-tuple
+         (list (sinopia-gen-map
+                (lambda (given)
+                  (seq-keep (pcase-lambda (`((,name ,kind . ,_) (,present ,value)))
+                              (and present (cons name (if (eq kind 'flag) t value))))
+                            (seq-mapn #'list spec given)))
+                (sinopia-gen-tuple
+                 (seq-map (lambda (_)
+                            (sinopia-gen-tuple (list (sinopia-gen-element '(nil t))
+                                                     (sinopia-gen-string "ab -='"))))
+                          spec)))
+               (sinopia-gen-list (sinopia-gen-string "ab -='"))))))
+
 (defconst sinopia-codecs (list sinopia-key sinopia-path sinopia-argv sinopia-lines)
   "The codecs that Sinopia gives.")
 
