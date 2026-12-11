@@ -1,0 +1,527 @@
+#+title: La guida
+#+subtitle: Che cosa scrivere, caso per caso
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+I capitoli dicono perché. Questa pagina dice che cosa scrivi tu, quando
+hai dei dati tuoi, una stringa da leggere, un comando, uno script. Ti do
+del tu, e non ripeto le ragioni: a ogni passo c'è il capitolo che le dà.
+
+L'esempio è uno solo, dall'inizio alla fine: un file di cose da fare, una
+per riga.
+
+#+begin_example
+[x] pane
+[ ] latte
+[ ] uova
+#+end_example
+
+* Averla a portata
+
+Con =lisp/= nel =load-path=, o con il pacchetto installato (il [[file:../README.md][README]]
+dice come), basta una riga:
+
+#+begin_src emacs-lisp :eval no
+(require 'sinopia)
+#+end_src
+
+Chi vuole un pezzo solo lo chiede per nome: =sinopia-law=, =sinopia-sum=,
+=sinopia-codec=, =sinopia-edit=, =sinopia-effect=.
+
+* Dai una scheda ai tuoi dati
+
+Prima delle funzioni, di' quali valori ci sono. Una voce è fatta, oppure
+è aperta, e in tutti e due i casi ha un testo:
+
+#+begin_src emacs-lisp :results silent
+(sinopia-defdata guida-voce
+  (fatta testo)
+  (aperta testo))
+#+end_src
+
+Hai due funzioni con un nome, che si trovano con =C-h f=, e una costante,
+=guida-voce=, che è la scheda. Il valore è una lista, e si legge:
+
+#+begin_src emacs-lisp
+(list (guida-voce-fatta "pane") (guida-voce-aperta "latte"))
+#+end_src
+
+#+RESULTS:
+: ((fatta "pane") (aperta "latte"))
+
+Si esce con =pcase=, che c'è già. Usa =pcase-exhaustive=: un caso che hai
+dimenticato diventa un errore, non un =nil= che riaffiora tre funzioni
+più in là.
+
+#+begin_src emacs-lisp :results silent
+(defun guida-segna (voce)
+  "VOCE, fatta."
+  (pcase-exhaustive voce
+    (`(fatta ,_) voce)
+    (`(aperta ,testo) (guida-voce-fatta testo))))
+#+end_src
+
+#+begin_src emacs-lisp
+(seq-map #'guida-segna (list (guida-voce-fatta "pane") (guida-voce-aperta "latte")))
+#+end_src
+
+#+RESULTS:
+: ((fatta "pane") (fatta "latte"))
+
+=sinopia-case= fa lo stesso con una funzione per costruttore, nell'ordine
+in cui li hai scritti. È la forma su cui sono dette le leggi; giorno per
+giorno ti basta =pcase=. ([[file:01-somma.org][Capitolo 1]].)
+
+* Metti le leggi fra i tuoi test
+
+Le leggi della scheda non le scrivi: le chiedi.
+
+#+begin_src emacs-lisp
+(seq-map #'sinopia-law-name (sinopia-card-laws guida-voce))
+#+end_src
+
+#+RESULTS:
+: (guida-voce-fatta-in guida-voce-fatta-beta guida-voce-aperta-in guida-voce-aperta-beta guida-voce-eta)
+
+Nel file dei tuoi test, una riga le fa diventare test di ERT, ciascuna
+con il suo nome:
+
+#+begin_src emacs-lisp :eval no
+(seq-do #'sinopia-law-ert (sinopia-card-laws guida-voce))
+#+end_src
+
+Una legge tua è un nome, una frase, i generatori degli argomenti e una
+proprietà. Il generatore delle voci te lo dà la scheda:
+
+#+begin_src emacs-lisp
+(defconst guida-segna-una-volta
+  (sinopia-law 'guida-segna-una-volta
+               "Segnare due volte è segnare una volta."
+               (list (sinopia-card-gen guida-voce))
+               (lambda (voce)
+                 (equal (guida-segna (guida-segna voce)) (guida-segna voce)))))
+
+(sinopia-law-check guida-segna-una-volta)
+#+end_src
+
+#+RESULTS:
+: nil
+
+=nil= vuol dire che su cento casi ha tenuto. Una legge falsa risponde con
+il caso in cui è caduta:
+
+#+begin_src emacs-lisp
+(sinopia-law-check
+ (sinopia-law 'guida-segna-non-cambia
+              "Segnare non cambia la voce."
+              (list (sinopia-card-gen guida-voce))
+              (lambda (voce) (equal (guida-segna voce) voce))))
+#+end_src
+
+#+RESULTS:
+: (((aperta 0)))
+
+Si legge da fuori a dentro: una lista di un elemento, che è la lista
+degli argomenti, qui uno solo, la voce. Il testo è =0= e non una stringa
+perché i campi di una somma sono generati come valori qualsiasi: se la
+tua funzione vuole una stringa, è una cosa che hai appena saputo. I casi
+crescono da piccoli, e il primo che cade è già corto. ([[file:02-leggi.org][Capitolo 2]].)
+
+* Leggi la stringa al bordo
+
+=[ ] latte= è una voce che ha perso l'uscita. Non lavorarci con
+=substring= qua e là: leggila una volta, lavora sul valore, e rifalla
+stringa quando esce. La coppia è un codec, e ha tre pezzi: come si
+legge, come si mostra, come se ne generano.
+
+#+begin_src emacs-lisp :results silent
+(defconst guida-riga
+  (sinopia-codec
+   :name 'guida-riga
+   :parse (lambda (riga)
+            (cond ((string-prefix-p "[x] " riga) (guida-voce-fatta (substring riga 4)))
+                  ((string-prefix-p "[ ] " riga) (guida-voce-aperta (substring riga 4)))
+                  (t (signal 'wrong-type-argument (list 'guida-riga riga)))))
+   :render (lambda (voce)
+             (pcase-exhaustive voce
+               (`(fatta ,testo) (concat "[x] " testo))
+               (`(aperta ,testo) (concat "[ ] " testo))))
+   :gen (sinopia-gen-map
+         (pcase-lambda (`(,costruttore ,testo)) (funcall costruttore testo))
+         (sinopia-gen-tuple
+          (list (sinopia-gen-element (list #'guida-voce-fatta #'guida-voce-aperta))
+                (sinopia-gen-string "ab è")))))
+  "Una riga del file: la stringa, e la voce.")
+#+end_src
+
+Chi legge segnala un errore quando non può; tu non lo vedi mai come
+errore, perché =sinopia-codec-read= ne fa un valore:
+
+#+begin_src emacs-lisp
+(list (sinopia-codec-read guida-riga "[ ] latte")
+      (sinopia-codec-read guida-riga "latte")
+      (sinopia-codec-show guida-riga (guida-voce-fatta "pane")))
+#+end_src
+
+#+RESULTS:
+: ((ok (aperta "latte")) (err (wrong-type-argument guida-riga "latte")) "[x] pane")
+
+I codec si compongono. Il file è righe, e =sinopia-lines= c'è già; ogni
+riga è una voce:
+
+#+begin_src emacs-lisp :results silent
+(defconst guida-file
+  (sinopia-codec
+   :name 'guida-file
+   :parse (lambda (testo)
+            (seq-map (sinopia-codec-parse guida-riga)
+                     (funcall (sinopia-codec-parse sinopia-lines) testo)))
+   :render (lambda (voci)
+             (sinopia-codec-show
+              sinopia-lines
+              (seq-map (lambda (voce) (sinopia-codec-show guida-riga voce)) voci)))
+   :gen (sinopia-gen-list (sinopia-codec-gen guida-riga)))
+  "Il file delle cose da fare: il testo, e la lista delle voci.")
+#+end_src
+
+Anche qui le leggi si chiedono, e vanno fra i test come quelle di prima:
+
+#+begin_src emacs-lisp
+(seq-map (lambda (legge) (list (sinopia-law-name legge) (sinopia-law-check legge)))
+         (seq-mapcat #'sinopia-codec-laws (list guida-riga guida-file)))
+#+end_src
+
+#+RESULTS:
+: ((guida-riga-there-and-back nil) (guida-riga-settles nil) (guida-file-there-and-back nil) (guida-file-settles nil))
+
+Tengono perché il generatore non mette un a capo nel testo di una voce.
+Mettilo, e =guida-file-there-and-back= ti dà la voce che, scritta, non si
+rilegge più: il suo testo è diventato due righe. Quello è un confine del
+tuo formato, e la legge lo ha trovato prima di un utente. ([[file:03-stringhe.org][Capitolo 3]].)
+
+* L'errore è un valore
+
+Hai già visto la forma: =(ok VALORE)= oppure =(err RAGIONE)=. Vale per
+tutto ciò che può non riuscire. Dove chiami una funzione che segnala,
+fermala lì con =sinopia-try=, e da lì in poi si ragiona per casi:
+
+#+begin_src emacs-lisp
+(seq-map (lambda (testo)
+           (pcase (sinopia-codec-read guida-file testo)
+             (`(ok ,voci) (format "%d voci" (length voci)))
+             (`(err ,_) "non è un file di cose da fare")))
+         '("[x] pane\n[ ] latte\n" "[x] pane"))
+#+end_src
+
+#+RESULTS:
+: ("2 voci" "non è un file di cose da fare")
+
+Il secondo non si legge perché l'ultima riga non finisce: è il confine di
+=sinopia-lines=, e lo erediti. I risultati li costruisci con =sinopia-ok=
+e =sinopia-err=.
+
+* Un comando che cambia il buffer
+
+Un comando legge, calcola, cambia. Tu scrivi solo il calcolo: una
+funzione che prende l'istantanea del buffer e restituisce un edit. Questa
+segna fatta la voce sulla riga del punto.
+
+#+begin_src emacs-lisp :results silent
+(defun guida-segna-piano (istantanea)
+  "L'edit che segna fatta la voce sulla riga del punto di ISTANTANEA."
+  (let* ((testo (sinopia-snapshot-text istantanea))
+         (inizio (sinopia-snapshot-start istantanea))
+         (qui (- (sinopia-snapshot-point istantanea) inizio))
+         (da (string-match "[^\n]*\\'" (substring testo 0 qui)))
+         (a (or (string-search "\n" testo qui) (length testo))))
+    (pcase (sinopia-codec-read guida-riga (substring testo da a))
+      (`(ok ,voce)
+       (sinopia-edit (+ inizio da) (+ inizio a)
+                     (sinopia-codec-show guida-riga (guida-segna voce))))
+      (`(err ,_) sinopia-edit-none))))
+#+end_src
+
+Le posizioni dell'edit sono quelle del buffer, per questo si somma
+=inizio=: un buffer ristretto non comincia da 1. Su una riga che non è
+una voce il piano restituisce l'edit che non cambia niente.
+
+Si prova senza buffer, con un'istantanea scritta a mano. È il test che
+terrai:
+
+#+begin_src emacs-lisp
+(let ((testo "[ ] pane\n[ ] latte\n"))
+  (sinopia-edit-denote (guida-segna-piano (sinopia-snapshot :text testo :point 12))
+                       testo))
+#+end_src
+
+#+RESULTS:
+: "[ ] pane
+: [x] latte
+: "
+
+Il comando è una riga, e l'effetto sta tutto in =sinopia-edit-command=:
+
+#+begin_src emacs-lisp :results silent
+(defun guida-segna-fatta ()
+  "Segna fatta la voce sulla riga del punto."
+  (interactive "*")
+  (sinopia-edit-command #'guida-segna-piano))
+#+end_src
+
+#+begin_src emacs-lisp
+(with-temp-buffer
+  (insert "[ ] pane\n[ ] latte\n")
+  (goto-char 15)
+  (guida-segna-fatta)
+  (list (buffer-string) (point)))
+#+end_src
+
+#+RESULTS:
+: ("[ ] pane
+: [x] latte
+: " 10)
+
+Non hai scritto =save-excursion= né =goto-char=, e un =C-/= disfa tutto
+in un colpo. Il punto era a 15, dentro la riga che l'edit ha sostituito,
+ed è finito al suo inizio: resta fermo solo sul testo che non tocchi. Se
+ti importa, fai l'edit più stretto che dice il cambiamento; qui
+basterebbero i tre caratteri della casella.
+
+Due edit della stessa istantanea si mettono insieme con
+=sinopia-edit-merge=, in qualunque ordine. Se toccano lo stesso testo la
+risposta è un =err= che dice quali, e il buffer non è stato toccato:
+
+#+begin_src emacs-lisp
+(list (sinopia-edit-merge (sinopia-edit 10 13 "[x]") (sinopia-edit 1 4 "[x]"))
+      (sinopia-edit-merge (sinopia-edit 1 4 "[x]") (sinopia-edit 2 3 "x")))
+#+end_src
+
+#+RESULTS:
+: ((ok ((1 4 "[x]") (10 13 "[x]"))) (err (overlap (1 4 "[x]") (2 3 "x"))))
+
+([[file:04-effetto.org][Capitolo 4]].)
+
+* Uno script
+
+Uno script è la stessa cosa in grande: una funzione dall'ingresso (gli
+argomenti, la cartella, l'ambiente) a un piano, e il piano è una lista di
+effetti. Scrivi =voci=: stampa le voci aperte di un file, e con
+=--chiudi= le segna tutte e consegna il file a git.
+
+Le opzioni sono una specifica, e da quella vengono la lettura e l'aiuto:
+
+#+begin_src emacs-lisp :results silent
+(defconst guida-voci-opzioni
+  '((chiudi flag "segna fatte tutte le voci, e le consegna a git")
+    (prova flag "dice il primo cambiamento, e non lo fa"))
+  "Le opzioni di voci.")
+#+end_src
+
+Poi un piano per ogni cosa che lo script sa fare. Leggere un file è un
+effetto che porta una funzione: dal risultato della lettura al piano che
+prosegue.
+
+#+begin_src emacs-lisp :results silent
+(defun guida-voci-con (file prosegui)
+  "Il piano che legge FILE e va avanti con PROSEGUI, sulle sue voci."
+  (list (sinopia-effect-read
+         file
+         (lambda (letto)
+           (pcase (and (eq (car letto) 'ok) (sinopia-codec-read guida-file (cadr letto)))
+             (`(ok ,voci) (funcall prosegui voci))
+             (_ (list (sinopia-effect-say (format "%s: non si legge\n" file))
+                      (sinopia-effect-exit 1))))))))
+
+(defun guida-voci-aperte (voci)
+  "Il piano che stampa i testi delle voci aperte fra VOCI."
+  (seq-keep (lambda (voce)
+              (pcase voce
+                (`(aperta ,testo) (sinopia-effect-out (concat testo "\n")))))
+            voci))
+
+(defun guida-voci-chiudi (file voci)
+  "Il piano che scrive FILE con VOCI tutte fatte, e lo consegna a git."
+  (list (sinopia-effect-write
+         file (sinopia-codec-show guida-file (seq-map #'guida-segna voci)))
+        (sinopia-effect-run
+         (list "git" "commit" "-qm" "voci chiuse" file)
+         (lambda (esito)
+           (pcase esito
+             (`(ok ,_) (list (sinopia-effect-out "chiuse\n")))
+             (`(err ,_) (list (sinopia-effect-say "git non ha voluto\n")
+                              (sinopia-effect-exit 1))))))))
+
+(defun guida-voci-piano (ingresso)
+  "Il piano di voci, dagli argomenti di INGRESSO."
+  (pcase (sinopia-try (lambda ()
+                        (sinopia-flags-parse guida-voci-opzioni
+                                             (sinopia-script-input-argv ingresso))))
+    (`(ok (,opzioni (,file)))
+     (let ((piano (guida-voci-con file (if (alist-get 'chiudi opzioni)
+                                           (apply-partially #'guida-voci-chiudi file)
+                                         #'guida-voci-aperte))))
+       (if (alist-get 'prova opzioni) (sinopia-effect-dry piano) piano)))
+    (_ (list (sinopia-effect-say (concat "uso: voci [OPZIONE...] FILE\n"
+                                         (sinopia-flags-usage guida-voci-opzioni "  ")))
+             (sinopia-effect-exit 2)))))
+#+end_src
+
+Tre cose da tenere a mente mentre scrivi i tuoi:
+
+- Un comando è la lista dei suoi argomenti, mai una stringa per la
+  shell: un nome di file con uno spazio resta un argomento solo.
+- Di' che cosa fa il comando con il costruttore. Se legge soltanto,
+  =sinopia-effect-ask=; se può cambiare qualcosa, =sinopia-effect-run=;
+  se è lungo e vuoi vederlo mentre stampa, =sinopia-effect-live=. Non lo
+  controlla nessuno: lo dici tu, una volta.
+- Un'opzione sbagliata, un file che manca, un comando che esce male sono
+  valori, e hanno il loro ramo. Il codice d'uscita è un effetto come gli
+  altri, =sinopia-effect-exit=, e ciò che lo segue non si fa.
+
+Il file dello script sono quelle funzioni, fra due righe in testa e una
+in fondo:
+
+#+begin_example
+#!/usr/bin/env giornata
+;;; -*- lexical-binding: t -*-
+
+(require 'sinopia)
+
+…
+
+(sinopia-script-main #'voci-piano)
+#+end_example
+
+* Prova lo script senza disco
+
+Il piano non ha fatto niente: è una lista. Che cosa vuol dire lo chiedi a
+=sinopia-effect-denote=, in un mondo che scrivi tu: i file sono una
+lista di coppie, e i comandi hanno la risposta che gli dai.
+
+#+begin_src emacs-lisp :results silent
+(defconst guida-mondo
+  '(:files (("da-fare.txt" . "[x] pane\n[ ] latte\n[ ] uova\n"))
+    :commands ((("git" "commit" "-qm" "voci chiuse" "da-fare.txt") . (ok ""))))
+  "Un mondo finto: un file, e un git che dice di sì.")
+
+(defun guida-voci (&rest argomenti)
+  "Che cosa vuol dire voci con ARGOMENTI, nel mondo finto."
+  (sinopia-effect-denote (guida-voci-piano (sinopia-script-input :argv argomenti))
+                         guida-mondo))
+#+end_src
+
+La risposta è ciò che ha stampato, ciò che ha detto su stderr, il codice
+d'uscita, e i file come sono dopo:
+
+#+begin_src emacs-lisp
+(guida-voci "da-fare.txt")
+#+end_src
+
+#+RESULTS:
+: ("latte
+: uova
+: " "" 0 (("da-fare.txt" . "[x] pane
+: [ ] latte
+: [ ] uova
+: ")))
+
+#+begin_src emacs-lisp
+(guida-voci "--chiudi" "da-fare.txt")
+#+end_src
+
+#+RESULTS:
+: ("chiuse
+: " "" 0 (("da-fare.txt" . "[x] pane
+: [x] latte
+: [x] uova
+: ")))
+
+Con =--prova= il piano è lo stesso, passato per =sinopia-effect-dry=:
+legge davvero, e al primo cambiamento lo dice e si ferma. Il file è
+intatto.
+
+#+begin_src emacs-lisp
+(seq-take (guida-voci "--prova" "--chiudi" "da-fare.txt") 3)
+#+end_src
+
+#+RESULTS:
+: ("would write da-fare.txt
+: " "" 0)
+
+E i rami storti, che a mano non proveresti mai:
+
+#+begin_src emacs-lisp
+(seq-map (lambda (argomenti) (seq-take (apply #'guida-voci argomenti) 3))
+         '(("manca.txt") ("--tutte" "da-fare.txt")))
+#+end_src
+
+#+RESULTS:
+: (("" "manca.txt: non si legge
+: " 1) ("" "uso: voci [OPZIONE...] FILE
+:   --chiudi  segna fatte tutte le voci, e le consegna a git
+:   --prova  dice il primo cambiamento, e non lo fa
+: " 2))
+
+Nei test di uno script vero è uguale. =sinopia-script-load= carica il
+file senza eseguirlo, e hai le sue funzioni:
+
+#+begin_src emacs-lisp :eval no
+(ert-deftest voci-stampa-le-aperte ()
+  (sinopia-script-load "voci.el")
+  (should (equal (seq-take (sinopia-effect-denote
+                            (voci-piano (sinopia-script-input :argv '("f")))
+                            '(:files (("f" . "[ ] latte\n"))))
+                           3)
+                 '("latte\n" "" 0))))
+#+end_src
+
+([[file:05-giornata.org][Capitolo 5]].)
+
+* Offrilo come programma
+
+In un checkout lo script si esegue con =bin/giornata voci.el da-fare.txt=,
+o da solo se è eseguibile e =giornata= è nel =PATH=. Per darlo ad altri,
+il flake di Sinopia ne fa un programma con il suo ambiente:
+
+#+begin_example
+packages.voci = sinopia.lib.giornata pkgs {
+  name = "voci";
+  script = ./voci.el;
+  runtimeInputs = [ pkgs.git ];   # i programmi che lo script chiede ed esegue
+};
+#+end_example
+
+Metti in =runtimeInputs= ogni programma che compare in un =ask=, in un
+=run= o in un =live=: lo script non deve trovarli per caso.
+
+* Quando qualcosa non torna
+
+| Che cosa vedi                                    | Che cosa vuol dire, e che cosa fai                                                   |
+|--------------------------------------------------+--------------------------------------------------------------------------------------|
+| un test con =:counterexample=                    | una legge è caduta su quegli argomenti: provali a mano con la tua funzione           |
+| =(err (no-answer ARGV))= in =denote=             | il mondo finto non ha quel comando, scritto proprio così: aggiungilo a =:commands=   |
+| =(err (file-missing PATH))= in =denote=          | il mondo finto non ha quel file: aggiungilo a =:files=                               |
+| =(err (exit CODICE USCITA ERRORE))=              | il comando è partito ed è uscito male: è un ramo del tuo piano                       |
+| =giornata: … no lexical-binding: t=              | mancano le due righe in testa allo script                                            |
+| una riga sola su stderr, e codice 1              | lo script ha segnalato un errore: rilancialo con =GIORNATA_DEBUG=1= per il backtrace |
+| =wrong-type-argument sinopia-effect=             | nel piano c'è qualcosa che non è un effetto: di solito un piano dentro un piano      |
+
+L'ultimo capita a tutti. Un piano è una lista piatta di effetti: quando
+ne metti insieme due usa =append=, non =list=.
+
+* In breve
+
+- Prima i valori: =sinopia-defdata=, e si esce con =pcase-exhaustive=.
+- Le leggi della scheda si chiedono, e =sinopia-law-ert= le fa test.
+- Una legge tua: un nome, una frase, i generatori, una proprietà.
+- Una stringa che vuol dire qualcosa ha un codec. Si legge una volta, al
+  bordo.
+- Ciò che può non riuscire restituisce =ok= o =err=.
+- Di un comando scrivi il piano, dall'istantanea all'edit, e lo provi
+  sulle stringhe.
+- Di uno script scrivi il piano, dall'ingresso agli effetti, e lo provi
+  in un mondo finto.
+- =ask= se legge, =run= se cambia, =live= se è lungo.
+- Il buffer cambia in =sinopia-edit-apply=, il mondo in
+  =sinopia-effect-perform=. Non li chiami tu.
+
+← [[file:README.org][Torna all'indice]]
