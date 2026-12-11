@@ -87,6 +87,17 @@ Un comando che legge si chiede (`sinopia-effect-ask`), uno che cambia si esegue
 Le opzioni si leggono da una specifica con `sinopia-flags-parse`. Il resto (i comandi di uno
 script, il suo aiuto, le sue conferme) è di chi scrive gli script, non del motore.
 
+Per offrire uno script come programma, da un altro flake:
+
+```nix
+packages.conta = sinopia.lib.giornata pkgs {
+  name = "conta";
+  script = ./conta.el;
+  runtimeInputs = [ pkgs.git ];   # i programmi che lo script chiede ed esegue
+  loadPath = [ ./lisp ];          # dove `require` trova le librerie dello script
+};
+```
+
 `giornata` è `bin/giornata` in un checkout, oppure `nix run github:avit-io/sinopia#giornata`.
 Un esempio con le sue prove è in [test/giornata/conta.el](test/giornata/conta.el).
 
