@@ -145,6 +145,22 @@ What it reads and asks, it does: that is how it knows what it would change."
                                             (sinopia-effect--words effect)))
                 (sinopia-effect-exit 1)))))
 
+;;;; Commands in a row
+
+(defun sinopia-effect-run-each (commands failed then)
+  "The plan that runs COMMANDS in order, and then goes on with the plan THEN.
+At the first that does not give ok no other is run, and THEN is left out: the
+plan goes on with what FAILED gives, of that command and of the reason.  What
+the commands print is not kept."
+  (pcase commands
+    ('nil then)
+    (`(,argv . ,rest)
+     (list (sinopia-effect-run
+            argv (lambda (result)
+                   (pcase-exhaustive result
+                     (`(ok ,_) (sinopia-effect-run-each rest failed then))
+                     (`(err ,reason) (funcall failed argv reason)))))))))
+
 ;;;; The effect
 
 (defun sinopia-effect--read-file (_state path)

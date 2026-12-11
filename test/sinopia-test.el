@@ -385,6 +385,39 @@ Also in a narrowed buffer, and what is outside stays as it was."
                (lambda (plan)
                  (null (nth 3 (sinopia-effect-denote (sinopia-effect-reading plan))))))))
 
+(sinopia-law-ert
+ (sinopia-law 'sinopia-effect-run-each-stops-at-the-first-that-fails
+              "All are run and the plan goes on, or the first that fails is told and no other is run."
+              (list (sinopia-gen-list (sinopia-gen-element '(t nil))))
+              (lambda (answers)
+                (let* ((commands (seq-map-indexed (lambda (_ i) (list "c" (number-to-string i))) answers))
+                       (asked (lambda (argv) (sinopia-effect-out (concat (cadr argv) " "))))
+                       (world (list :commands
+                                    (seq-mapn (lambda (argv ok)
+                                                (cons argv (if ok '(ok "") '(err (exit 1 "" "")))))
+                                              commands answers)))
+                       (first (seq-position answers nil)))
+                  (equal (sinopia-effect-denote
+                          (sinopia-effect-run-each
+                           commands
+                           (lambda (argv reason) (list (sinopia-effect-out (format "%s %S" (cadr argv) reason))))
+                           (list (sinopia-effect-out "then")))
+                          world)
+                         (list (if first (format "%d (exit 1 \"\" \"\")" first) "then") "" 0 nil))))))
+
+(ert-deftest sinopia-effect-run-each-examples ()
+  (let ((failed (lambda (argv _) (list (sinopia-effect-say (car argv)) (sinopia-effect-exit 1))))
+        (then (list (sinopia-effect-out "done"))))
+    ;; No command is no change: the plan is the one that follows.
+    (should (equal (sinopia-effect-run-each nil failed then) then))
+    ;; A command with no answer has failed, and the second is never run.
+    (should (equal (sinopia-effect-denote (sinopia-effect-run-each '(("a") ("b")) failed then))
+                   '("" "a" 1 nil)))
+    ;; Dry, the first is said and none is run.
+    (should (equal (sinopia-effect-denote
+                    (sinopia-effect-dry (sinopia-effect-run-each '(("a") ("b")) failed then)))
+                   '("would run a\n" "" 0 nil)))))
+
 (ert-deftest sinopia-effect-dry-and-reading-examples ()
   (let* ((show (lambda (read) (list (sinopia-effect-out (format "%S" read)))))
          (plan (list (sinopia-effect-out "1")
