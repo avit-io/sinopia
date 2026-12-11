@@ -22,6 +22,22 @@
         });
       };
 
+      # For those who offer a script as a program: `lib.giornata pkgs { name; script; }` is a
+      # package whose bin/NAME runs SCRIPT, with the programs of runtimeInputs before the PATH it
+      # finds, and the directories of loadPath where `require' looks. It takes the pkgs of the
+      # caller, so it is of whatever system they are.
+      lib.giornata = pkgs: { name, script, runtimeInputs ? [ ], loadPath ? [ ] }:
+        let
+          emacs = (pkgs.extend self.overlays.default).emacs-nox.pkgs.withPackages (epkgs: [ epkgs.sinopia ]);
+        in
+        pkgs.writeShellApplication {
+          inherit name runtimeInputs;
+          text = ''
+            exec ${emacs}/bin/emacs -Q --batch ${pkgs.lib.concatMapStringsSep " " (dir: "-L ${dir}") loadPath} \
+              -l sinopia-effect -f sinopia-script-run -- ${script} "$@"
+          '';
+        };
+
       packages.${system} = {
         default = pkgs.emacs-nox.pkgs.sinopia;
 
@@ -65,6 +81,37 @@
           { nativeBuildInputs = [ self.packages.${system}.giornata ]; } ''
           export HOME=$TMPDIR
           test "$(giornata ${./test/giornata/conta.el} --version 2>&1 || true)" = "--version: cannot be read"
+          touch $out
+        '';
+
+        # A script as a program: it finds the programs it was given, and the library beside it.
+        app = pkgs.runCommand "sinopia-test-app"
+          {
+            nativeBuildInputs = [
+              (self.lib.giornata pkgs {
+                name = "saluta";
+                runtimeInputs = [ pkgs.hello ];
+                loadPath = [
+                  (pkgs.writeTextDir "casa.el" ''
+                    ;;; -*- lexical-binding: t -*-
+                    (defun casa-forte (text) (upcase text))
+                    (provide 'casa)
+                  '')
+                ];
+                script = pkgs.writeText "saluta.el" ''
+                  ;;; -*- lexical-binding: t -*-
+                  (require 'casa)
+                  (sinopia-script-main
+                   (lambda (input)
+                     (list (sinopia-effect-ask
+                            (cons "hello" (sinopia-script-input-argv input))
+                            (pcase-lambda (`(ok ,text)) (list (sinopia-effect-out (casa-forte text))))))))
+                '';
+              })
+            ];
+          } ''
+          export HOME=$TMPDIR
+          test "$(saluta --greeting 'a b')" = "A B"
           touch $out
         '';
       };

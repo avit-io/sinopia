@@ -219,6 +219,11 @@ niente per sé. Lo script è lessicale (prima riga =#!=, cookie nella
 seconda) o è rifiutato, con codice 2. Un errore è una riga e il codice 1;
 con =GIORNATA_DEBUG= mostra il backtrace.
 
+Il flake dà =lib.giornata pkgs { name; script; runtimeInputs; loadPath; }=:
+un pacchetto il cui programma esegue lo script, con i suoi strumenti
+davanti al =PATH= che trova e le sue librerie nel =load-path=. Prende i
+=pkgs= di chi lo chiama, quindi è del sistema di chi lo chiama.
+
 * Tre casi, dall'inizio alla fine
 
 1. *Una somma.* =(sinopia-defdata figura (cerchio raggio) (rettangolo
@@ -262,8 +267,7 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
 
 - Per gli script, quando uno li chiede: stdin dichiarato, l'uscita in
   diretta di un comando lungo, pipeline, la cartella di un comando (il suo
-  ambiente si dà già con =env=, che è un comando), e una funzione del
-  flake che di uno script e dei suoi strumenti fa un'app.
+  ambiente si dà già con =env=, che è un comando).
 - =good-parts.el= in un posto solo, per Sinopia, Intonaco e gli script.
 - Altri codec: JSON, TSV, chiave=valore, =format=, la stringa di
   =interactive=, tempo, URL.
