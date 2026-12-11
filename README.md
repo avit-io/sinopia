@@ -41,8 +41,8 @@ Un linguaggio non tipizzato ha un tipo solo, una grande somma. Tre affermazioni,
    in una funzione sola (`sinopia-edit`), e il mondo di uno script in un'altra (`sinopia-effect`).
 
 Il disegno, con le firme e i limiti, è in [docs/design.org](docs/design.org). Il libro, con gli
-esempi valutati, è in [libro/](libro/README.org); che cosa scrivere, caso per caso, lo dice
-[la guida](libro/guida.org).
+esempi valutati, è in [libro/](libro/README.org) e sul sito <https://avit-io.github.io/sinopia/>;
+che cosa scrivere, caso per caso, lo dice [la guida](libro/guida.org).
 
 ## Provarlo
 
@@ -52,6 +52,7 @@ Serve Emacs 30.1 o più recente, e nient'altro. La CI lo prova su Emacs 31.1 (ni
 make test       # le leggi, come test di ERT
 make compile    # nessun avviso passa
 make libro      # rivaluta gli esempi del libro
+make site       # il libro come sito, in _build/sinopia (i colori sono di ../bottega)
 nix flake check # tutto, da zero
 ```
 

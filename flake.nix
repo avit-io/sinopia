@@ -2,12 +2,31 @@
   description = "Sinopia: Emacs Lisp read by its introducers and eliminators, with laws as tests";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+  # From bottega only Ocra: the palette, for the colours of the site. As source, without
+  # evaluating its flake.
+  inputs.bottega = { url = "github:avit-io/bottega"; flake = false; };
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, bottega }:
     let
       # ponytail: x86_64-linux only, like bottega and Intonaco; genAttrs over systems when needed.
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; overlays = [ self.overlays.default ]; };
+
+      # The site: the book (libro/), a page a chapter, with Org's own HTML export, in the colours
+      # of Ocra (make site). It needs only Emacs: nothing is evaluated, the answers are in the files.
+      site = pkgs.runCommand "sinopia-site"
+        {
+          nativeBuildInputs = [ pkgs.emacs-nox pkgs.gnumake ];
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [ ./libro ./site ./tools/sito.el ./Makefile ];
+          };
+        } ''
+        export HOME=$TMPDIR
+        cp -r $src src && chmod -R u+w src && cd src
+        make site OCRA=${bottega}/lisp
+        cp -r _build/sinopia $out
+      '';
     in
     {
       # For those who want Sinopia in their own Emacs: it joins the packages of every Emacs, so
@@ -44,6 +63,9 @@
       packages.${system} = {
         default = pkgs.emacs-nox.pkgs.sinopia;
 
+        # nix build .#site → the book as a site (https://avit-io.github.io/sinopia/)
+        inherit site;
+
         # What `#!/usr/bin/env giornata` finds: an Emacs that has Sinopia, running the script
         # that follows. bin/giornata does the same with the Sinopia of a checkout.
         giornata = pkgs.writeShellScriptBin "giornata" ''
@@ -53,6 +75,8 @@
       };
 
       checks.${system} = {
+        inherit site;
+
         # No warning is let through, the laws as tests, and the book's examples evaluated again.
         lisp = pkgs.runCommand "sinopia-test-lisp"
           {
