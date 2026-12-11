@@ -29,11 +29,12 @@
 
       # For those who offer a script as a program: `lib.giornata pkgs { name; script; }` is a
       # package whose bin/NAME runs SCRIPT, with the programs of runtimeInputs before the PATH it
-      # finds, and the directories of loadPath where `require' looks. It takes the pkgs of the
+      # finds, the variables of runtimeEnv in its environment, and the directories of loadPath
+      # where `require' looks. It takes the pkgs of the
       # caller, so it is of whatever system they are.
-      lib.giornata = pkgs: { name, script, runtimeInputs ? [ ], loadPath ? [ ] }:
+      lib.giornata = pkgs: { name, script, runtimeInputs ? [ ], runtimeEnv ? { }, loadPath ? [ ] }:
         pkgs.writeShellApplication {
-          inherit name runtimeInputs;
+          inherit name runtimeInputs runtimeEnv;
           text = ''
             exec ${self.lib.emacs pkgs}/bin/emacs -Q --batch ${pkgs.lib.concatMapStringsSep " " (dir: "-L ${dir}") loadPath} \
               -l sinopia-effect -f sinopia-script-run -- ${script} "$@"
@@ -93,6 +94,7 @@
               (self.lib.giornata pkgs {
                 name = "saluta";
                 runtimeInputs = [ pkgs.hello ];
+                runtimeEnv.SALUTO = "a b";
                 loadPath = [
                   (pkgs.writeTextDir "casa.el" ''
                     ;;; -*- lexical-binding: t -*-
@@ -106,14 +108,15 @@
                   (sinopia-script-main
                    (lambda (input)
                      (list (sinopia-effect-ask
-                            (cons "hello" (sinopia-script-input-argv input))
+                            (list "hello" "--greeting"
+                                  (alist-get "SALUTO" (sinopia-script-input-env input) nil nil (function equal)))
                             (pcase-lambda (`(ok ,text)) (list (sinopia-effect-out (casa-forte text))))))))
                 '';
               })
             ];
           } ''
           export HOME=$TMPDIR
-          test "$(saluta --greeting 'a b')" = "A B"
+          test "$(saluta)" = "A B"
           touch $out
         '';
 
