@@ -175,6 +175,18 @@ Le opzioni di uno script si leggono da una specifica, che è un dato:
 #+RESULTS:
 : (((dry-run . t) (verso . "qui")) ("a" "--b"))
 
+Un'opzione che la specifica non ha è un errore, e l'errore porta
+l'opzione: non una frase da stampare, un valore da cui si esce. Che cosa
+dire a chi ha sbagliato lo sceglie lo script, nella sua lingua.
+
+#+begin_src emacs-lisp
+(pcase (sinopia-try (lambda () (sinopia-flags-parse '((verso value "dove")) '("--verzo=qui"))))
+  (`(err (sinopia-flags-unknown ,opzione)) (format "non conosco %s" opzione)))
+#+end_src
+
+#+RESULTS:
+: "non conosco --verzo"
+
 Che cosa farne lo decide lo script. Il =--dry-run=, per esempio, è una
 riga sua: se l'opzione c'è, il piano passa da =sinopia-effect-dry=.
 
