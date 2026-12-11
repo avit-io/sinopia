@@ -84,6 +84,7 @@ Una *giornata* è la porzione d'affresco dipinta in un giorno. Uno script cominc
 
 Un comando che legge si chiede (`sinopia-effect-ask`), uno che cambia si esegue
 (`sinopia-effect-run`): così `sinopia-effect-dry` sa dire il primo cambiamento invece di farlo.
+Uno lungo si esegue in diretta (`sinopia-effect-live`): ciò che stampa si vede man mano.
 Le opzioni si leggono da una specifica con `sinopia-flags-parse`. Il resto (i comandi di uno
 script, il suo aiuto, le sue conferme) è di chi scrive gli script, non del motore.
 
@@ -94,6 +95,7 @@ packages.conta = sinopia.lib.giornata pkgs {
   name = "conta";
   script = ./conta.el;
   runtimeInputs = [ pkgs.git ];   # i programmi che lo script chiede ed esegue
+  runtimeEnv.LANG = "C";          # le variabili che trova nel suo ambiente
   loadPath = [ ./lisp ];          # dove `require` trova le librerie dello script
 };
 ```

@@ -184,6 +184,39 @@ piano alla sola lettura, e un cambiamento lo rifiuta.
 Nessuno dei due tocca =sinopia-effect-perform=: sono funzioni da un piano
 a un piano.
 
+* In diretta
+
+Di un comando chiesto o eseguito l'uscita torna al piano, che ne fa ciò
+che vuole. Ma una compilazione dura minuti, e chi guarda vuole vederla
+scorrere. =sinopia-effect-live= esegue un comando la cui uscita è quella
+dello script: ciò che stampa si vede man mano.
+
+Il significato non conosce il tempo. Un comando in diretta vuol dire:
+eseguilo, e stampa ciò che ha stampato.
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (list (sinopia-effect-live
+        '("make" "tutto")
+        (lambda (esito)
+          (pcase esito
+            (`(ok ,_) (list (sinopia-effect-out "fatto\n")))
+            (`(err (exit ,codice . ,_))
+             (list (sinopia-effect-say "non compila\n") (sinopia-effect-exit codice)))))))
+ '(:commands ((("make" "tutto") . (err (exit 2 "cc a.c\n" "a.c:3: errore\n"))))))
+#+end_src
+
+#+RESULTS:
+: ("cc a.c
+: " "a.c:3: errore
+: non compila
+: " 2 nil)
+
+L'uscita del comando è su =out=, il suo errore su =say=, e poi viene ciò
+che lo script ne dice. La risposta è quella di =sinopia-effect-run=, e
+come quello è un cambiamento: =sinopia-effect-dry= lo dice invece di
+farlo.
+
 * Comandi in fila
 
 Uno script che cambia qualcosa di rado lo fa con un comando solo. Li vuole
@@ -337,7 +370,8 @@ Un piano che legge contiene funzioni: oltre la prima lettura non esiste
 finché non la si fa. Non lo si può mostrare per intero prima di
 eseguirlo: per questo =sinopia-effect-dry= si ferma al primo cambiamento.
 
-L'uscita di un comando arriva intera, quando ha finito. Niente flusso
+L'uscita di un comando arriva al piano intera, quando ha finito, anche
+se in diretta la si è vista prima. Niente flusso
 fra processi, niente parallelismo: una pipeline su gigabyte resta alla
 shell, e va bene così.
 

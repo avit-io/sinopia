@@ -490,6 +490,38 @@ Also in a narrowed buffer, and what is outside stays as it was."
                                      (list (sinopia-effect-run '("sinopia-no-such-program") show))))))
                    'err))))
 
+(ert-deftest sinopia-effect-live-prints-as-the-plan ()
+  "A live command means: run it, and print what it printed."
+  (let* ((argv '("sh" "-c" "echo so far; echo no >&2; exit 3"))
+         (show (lambda (read) (list (sinopia-effect-out (format "%S" read)))))
+         (plan (list (sinopia-effect-out "1")
+                     (sinopia-effect-live
+                      argv (lambda (read) (list (sinopia-effect-say (symbol-name (car read))))))
+                     (sinopia-effect-live '("printf" "2") #'ignore)))
+         (meant '("1so far\n2" "no\nerr" 0 nil))
+         (seen (generate-new-buffer " sinopia-test-seen")))
+    (should (equal (sinopia-effect-denote
+                    plan `(:commands ((,argv . (err (exit 3 "so far\n" "no\n")))
+                                      (("printf" "2") . (ok "2")))))
+                   meant))
+    ;; Done, it is the same; and what was printed was given as it came, the command's too.
+    (should (equal (sinopia-effect-perform
+                    plan (lambda (_ text) (with-current-buffer seen (insert text))))
+                   meant))
+    (should (equal (seq-sort #'< (with-current-buffer seen (buffer-string)))
+                   (seq-sort #'< (concat (car meant) (cadr meant)))))
+    (kill-buffer seen)
+    ;; It is a change: dry it is said, and held to reading it is refused.
+    (should (equal (sinopia-effect-denote
+                    (sinopia-effect-dry (list (sinopia-effect-live '("git" "push") show))))
+                   '("would run git push\n" "" 0 nil)))
+    (should (equal (nth 2 (sinopia-effect-denote (sinopia-effect-reading plan))) 1))
+    ;; One that cannot be started printed nothing, and is an error as it is for `run'.
+    (should (equal (car (read (car (sinopia-effect-perform
+                                     (list (sinopia-effect-live '("sinopia-no-such-program") show))
+                                     #'ignore))))
+                   'err))))
+
 ;;;; A script, from the plan to the process
 
 (defconst sinopia-test--conta (expand-file-name "test/giornata/conta.el" sinopia-test--root)

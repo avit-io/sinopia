@@ -173,6 +173,7 @@ Effect = (out testo) | (say testo)          ; stdout, stderr
        | (write percorso testo)
        | (read percorso k)                  ; k : Result String → Plan
        | (ask argv k) | (run argv k)        ; un comando che legge, uno che cambia
+       | (live argv k)                      ; uno che cambia, e stampa come il piano
        | (exit codice)
 Plan   = List Effect
 World  = :files alist percorso → testo, :commands alist argv → Result
@@ -203,7 +204,14 @@ legge soltanto, si /esegue/ (=run=) se può cambiare qualcosa. Che un
 comando legga soltanto non lo controlla nessuno: lo si dichiara, una
 volta, dove il comando è scritto.
 
-Ciò che cambia il mondo si riconosce dal costruttore: =write= e =run=.
+Un comando lungo si esegue /in diretta/ (=live=): ciò che stampa lo
+stampa il piano, e si vede man mano. Il significato non conosce il tempo:
+=live= vuol dire eseguire il comando e poi stampare ciò che ha stampato,
+l'uscita su =out= e l'errore su =say=. Come arriva è affare di =perform=,
+che lo consegna a =emit= a pezzi. La risposta resta quella di =run=.
+
+Ciò che cambia il mondo si riconosce dal costruttore: =write=, =run= e
+=live=.
 Perciò un piano si trasforma in uno che non cambia niente, da piano a
 piano, senza toccare l'eliminatore. =sinopia-effect-dry= esegue letture e
 domande e al primo cambiamento lo dice; =sinopia-effect-reading= lo
@@ -233,9 +241,10 @@ niente per sé. Lo script è lessicale (prima riga =#!=, cookie nella
 seconda) o è rifiutato, con codice 2. Un errore è una riga e il codice 1;
 con =GIORNATA_DEBUG= mostra il backtrace.
 
-Il flake dà =lib.giornata pkgs { name; script; runtimeInputs; loadPath; }=:
-un pacchetto il cui programma esegue lo script, con i suoi strumenti
-davanti al =PATH= che trova e le sue librerie nel =load-path=. Prende i
+Il flake dà =lib.giornata pkgs { name; script; runtimeInputs; runtimeEnv;
+loadPath; }=: un pacchetto il cui programma esegue lo script, con i suoi
+strumenti davanti al =PATH= che trova, le sue variabili nell'ambiente e le
+sue librerie nel =load-path=. Prende i
 =pkgs= di chi lo chiama, quindi è del sistema di chi lo chiama.
 =lib.emacs pkgs= è l'Emacs che ha Sinopia: quello che esegue lo script, e
 quello con cui se ne eseguono le prove.
@@ -271,9 +280,15 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
 - Nei due fold =next= dev'essere una chiamata di coda, o un piano lungo
   scende quanto è lungo: per questo lì non ci sono =or= né guardie di
   =pcase=.
-- I testi sono UTF-8. L'uscita di un comando arriva intera, quando ha
-  finito: niente flusso fra processi, niente parallelismo. Una pipeline su
-  gigabyte resta alla shell.
+- I testi sono UTF-8. L'uscita di un comando arriva al piano intera,
+  quando ha finito, anche se in diretta la si è vista prima: niente flusso
+  fra processi, niente parallelismo. Una pipeline su gigabyte resta alla
+  shell.
+- Di un comando in diretta l'uscita e l'errore si vedono nell'ordine in
+  cui arrivano, che fra i due canali non è detto sia quello in cui sono
+  stati scritti.
+- Di un comando riuscito ciò che ha scritto sull'errore non torna al
+  piano: =(ok uscita)=. In diretta si vede.
 - Uno script non è tutto o niente come un edit: un errore a metà lascia
   i file già scritti.
 - Nessun controllo statico di copertura: =pcase-exhaustive= avvisa a
@@ -281,9 +296,9 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
 
 * Dopo
 
-- Per gli script, quando uno li chiede: stdin dichiarato, l'uscita in
-  diretta di un comando lungo, pipeline, la cartella di un comando (il suo
-  ambiente si dà già con =env=, che è un comando).
+- Per gli script, quando uno li chiede: stdin dichiarato, pipeline. La
+  cartella di un comando e il suo ambiente si danno già con =env=, che è
+  un comando: =env -C cartella NOME=valore comando=.
 - =good-parts.el= in un posto solo, per Sinopia, Intonaco e gli script.
 - Altri codec: JSON, TSV, chiave=valore, =format=, la stringa di
   =interactive=, tempo, URL.
