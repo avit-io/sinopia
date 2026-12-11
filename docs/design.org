@@ -26,9 +26,9 @@ delle leggi e le tabelle del libro.
 
 * I pezzi
 
-Quattro file in =lisp/=. =sinopia-law= non dipende da nessuno;
-=sinopia-sum= da lui; =sinopia-codec= e =sinopia-edit= dai primi due
-(per =Result=) e non l'uno dall'altro. Solo funzioni, tranne una macro.
+Cinque file in =lisp/=. =sinopia-law= non dipende da nessuno;
+=sinopia-sum= da lui; =sinopia-codec=, =sinopia-edit= e =sinopia-effect=
+dai primi due (per =Result=) e non l'uno dall'altro. Solo funzioni, tranne una macro.
 
 ** =sinopia-law=: le leggi come valori
 
@@ -110,6 +110,7 @@ I confini li hanno trovati le leggi:
 | =sinopia-key=  | =key-parse= / =key-description=                     | =key-parse= non rifiuta: si chiede prima a =key-valid-p=         |
 | =sinopia-path= | =file-name-split= / =string-join "/"=               | fuori: percorso vuoto, =/= da sola, barra doppia                 |
 | =sinopia-argv= | =split-string-shell-command= / =shell-quote-argument= | =combine-and-quote-strings= non è l'inversa (perde =""=, apici) |
+| =sinopia-lines= | =split-string "\n"= / =concat=                      | ogni riga finisce con a capo: fuori il testo che non finisce così |
 
 ** =sinopia-edit=: l'effetto come perimetro
 
@@ -141,6 +142,41 @@ Leggi:
 Due inserimenti nello stesso punto si toccano: non sarebbe detto quale
 viene prima, e =merge= non commuterebbe.
 
+** =sinopia-effect=: uno script è un piano
+
+#+begin_example
+Effect = (out testo) | (say testo)          ; stdout, stderr
+       | (write percorso testo)
+       | (read percorso k) | (run argv k)   ; k : Result String → Plan
+       | (exit codice)
+Plan   = List Effect
+World  = :files alist percorso → testo, :commands alist argv → Result
+Input  = argv, cwd                          ; valore, prima di ogni lettura
+
+sinopia-effect-denote  : Plan × [World] → (out err codice files)   ; il significato
+sinopia-effect-perform : Plan → (out err codice nil)               ; l'unica uscita
+sinopia-script-main    : (Input → Plan) → effetto    ; esegue, stampa, esce col codice
+sinopia-script-run     : → effetto                   ; l'entrata di bin/giornata
+#+end_example
+
+I due eliminatori sono un solo fold su tre funzioni (leggi, scrivi,
+esegui): cambia il mondo che gli si dà. Il piano con cui una lettura
+prosegue va prima del resto; =exit= lascia il resto non fatto.
+
+Un comando è la lista dei suoi argomenti: non passa mai per una shell.
+=run= dà =(ok uscita)=, o =(err (exit codice errore))=.
+
+Legge:
+
+- fedeltà: =perform= in una cartella vuota dà ciò che =denote= dà su
+  nessun file: stessa uscita, stesso codice, stessi file
+
+L'entrata è un lanciatore, =giornata=: =emacs -Q --batch … -f
+sinopia-script-run -- script argomenti=. Dopo =--= Emacs non prende
+niente per sé. Lo script è lessicale (prima riga =#!=, cookie nella
+seconda) o è rifiutato, con codice 2. Un errore è una riga e il codice 1;
+con =GIORNATA_DEBUG= mostra il backtrace.
+
 * Tre casi, dall'inizio alla fine
 
 1. *Una somma.* =(sinopia-defdata figura (cerchio raggio) (rettangolo
@@ -165,12 +201,21 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
   valori qualunque.
 - Lo stato implicito (buffer corrente) non si toglie: sta in
   =sinopia-snapshot-read= e =sinopia-edit-apply=.
+- Un piano con =read= o =run= contiene funzioni: oltre la prima lettura
+  non esiste finché non la si fa. Non si confronta con =equal= e non si
+  mostra per intero senza eseguirlo.
+- Uno script stampa alla fine, tutto insieme; i testi sono UTF-8. Niente
+  streaming, niente parallelismo: una pipeline su gigabyte resta alla shell.
 - Nessun controllo statico di copertura: =pcase-exhaustive= avvisa a
   tempo d'esecuzione.
 
 * Dopo
 
-- Altri effetti (messaggio, file, processo) come costruttori di una somma
-  =Effect=, con un eliminatore solo.
-- Altri codec: =format=, la stringa di =interactive=, tempo, URL.
+- Per gli script, quando uno li chiede: i flag come specifica (un codec
+  sopra =sinopia-argv=, più il messaggio d'uso), stdin dichiarato,
+  l'ambiente nell'ingresso, pipeline e cartella dei comandi, =--dry-run=
+  (solo per i piani senza letture, o eseguendole).
+- =good-parts.el= in un posto solo, per Sinopia, Intonaco e gli script.
+- Altri codec: JSON, TSV, chiave=valore, =format=, la stringa di
+  =interactive=, tempo, URL.
 - Shrinking, quando un controesempio non si legge.

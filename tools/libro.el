@@ -18,6 +18,7 @@
 (require 'sinopia-sum)
 (require 'sinopia-codec)
 (require 'sinopia-edit)
+(require 'sinopia-effect)
 
 (defconst sinopia-libro-dir
   (expand-file-name "../libro/" (file-name-directory (or load-file-name buffer-file-name)))

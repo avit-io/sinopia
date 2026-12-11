@@ -1,0 +1,181 @@
+#+title: Uno script è una giornata
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* La giornata
+
+Nell'affresco la /giornata/ è la porzione d'intonaco che si dipinge in un
+giorno: si prepara, si dipinge, e a sera è finita. Uno script è questo.
+
+Di solito legge, decide e scrive mescolando le tre cose, come il comando
+del capitolo scorso. Qui si separano allo stesso modo: lo script è una
+funzione dal suo /ingresso/ a un /piano/, e una funzione sola lo esegue.
+
+* Il piano è una lista di effetti
+
+Gli effetti sono una somma, come le figure del primo capitolo: sei
+costruttori, e il valore è una lista.
+
+#+begin_src emacs-lisp
+(list (sinopia-effect-out "fatto\n")
+      (sinopia-effect-write "nota.txt" "ciao\n")
+      (sinopia-effect-exit 3))
+#+end_src
+
+#+RESULTS:
+: ((out "fatto
+: ") (write "nota.txt" "ciao
+: ") (exit 3))
+
+Non è successo niente. Che cosa il piano /vuol dire/ si chiede a
+=sinopia-effect-denote=, che non tocca il disco: risponde con ciò che
+andrebbe su stdout, su stderr, il codice d'uscita, e i file come
+sarebbero dopo.
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (list (sinopia-effect-out "fatto\n")
+       (sinopia-effect-write "nota.txt" "ciao\n")
+       (sinopia-effect-exit 3)
+       (sinopia-effect-out "questo no\n")))
+#+end_src
+
+#+RESULTS:
+: ("fatto
+: " "" 3 (("nota.txt" . "ciao
+: ")))
+
+* Leggere, e poi decidere
+
+Uno script decide in base a ciò che legge. Un effetto che legge porta con
+sé una funzione: dal /risultato/ della lettura al piano con cui proseguire.
+Il mondo finto è una lista di file:
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (list (sinopia-effect-read
+        "nota.txt"
+        (lambda (letto)
+          (pcase letto
+            (`(ok ,testo) (list (sinopia-effect-out (upcase testo))))
+            (`(err ,_) (list (sinopia-effect-say "non c'è\n") (sinopia-effect-exit 1)))))))
+ '(:files (("nota.txt" . "ciao\n"))))
+#+end_src
+
+#+RESULTS:
+: ("CIAO
+: " "" 0 (("nota.txt" . "ciao
+: ")))
+
+Lo stesso piano, in un mondo senza quel file:
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (list (sinopia-effect-read
+        "nota.txt"
+        (lambda (letto)
+          (pcase letto
+            (`(ok ,testo) (list (sinopia-effect-out (upcase testo))))
+            (`(err ,_) (list (sinopia-effect-say "non c'è\n") (sinopia-effect-exit 1))))))))
+#+end_src
+
+#+RESULTS:
+: ("" "non c'è
+: " 1 nil)
+
+* Un comando è una lista
+
+Non una stringa per la shell: la lista dei suoi argomenti. Uno spazio o
+un apice dentro un argomento non sono un problema, perché nessuno li
+rilegge. Nel mondo finto la risposta del comando si dichiara:
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (list (sinopia-effect-run
+        '("git" "ls-files")
+        (lambda (uscita)
+          (pcase uscita
+            (`(ok ,testo)
+             (pcase (sinopia-codec-read sinopia-lines testo)
+               (`(ok ,righe) (list (sinopia-effect-out (format "%d file\n" (length righe)))))))))))
+ '(:commands ((("git" "ls-files") . (ok "a.el\nb c.el\n")))))
+#+end_src
+
+#+RESULTS:
+: ("2 file
+: " "" 0 nil)
+
+=sinopia-lines= è un codec come quelli del terzo capitolo. Dice dove sta
+il confine che =split-string= non dice: ogni riga finisce con un a capo,
+e un testo che non finisce così non è letto.
+
+#+begin_src emacs-lisp
+(list (split-string "a\n" "\n")
+      (sinopia-codec-read sinopia-lines "a\n")
+      (car (sinopia-codec-read sinopia-lines "a")))
+#+end_src
+
+#+RESULTS:
+: (("a" "") (ok ("a")) err)
+
+* Lo script
+
+Un file che comincia con queste due righe, e finisce consegnando il suo
+piano a =sinopia-script-main=:
+
+#+begin_example
+#!/usr/bin/env giornata
+;;; -*- lexical-binding: t -*-
+
+(defun saluta-piano (ingresso)
+  "Il piano: un saluto per ogni argomento."
+  (seq-map (lambda (nome) (sinopia-effect-out (format "ciao, %s\n" nome)))
+           (sinopia-script-input-argv ingresso)))
+
+(sinopia-script-main #'saluta-piano)
+#+end_example
+
+Il piano si prova da solo, con un ingresso scritto a mano:
+
+#+begin_src emacs-lisp :results silent
+(defun libro-saluta-piano (ingresso)
+  "Il piano: un saluto per ogni argomento."
+  (seq-map (lambda (nome) (sinopia-effect-out (format "ciao, %s\n" nome)))
+           (sinopia-script-input-argv ingresso)))
+#+end_src
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (libro-saluta-piano (sinopia-script-input :argv '("--version" "a b"))))
+#+end_src
+
+#+RESULTS:
+: ("ciao, --version
+: ciao, a b
+: " "" 0 nil)
+
+=giornata= è il lanciatore: avvia Emacs senza configurazione e gli passa
+lo script e i suoi argomenti dopo un =--=, così =--version= arriva allo
+script e non a Emacs. Rifiuta un file che non è lessicale. Un errore
+diventa una riga su stderr e il codice 1, senza backtrace.
+
+* La legge del bordo
+
+=sinopia-effect-perform= è l'unica funzione che legge e scrive file ed
+esegue comandi. Come =sinopia-edit-apply=, si prova una volta sola, per
+tutti gli script che verranno:
+
+- /fedeltà/: eseguire un piano in una cartella vuota dà ciò che
+  =sinopia-effect-denote= dà su nessun file. La stessa uscita, lo stesso
+  codice, gli stessi file.
+
+I due sono la stessa funzione, con un mondo diverso in mano: per questo
+la legge è corta.
+
+* Che cosa resta fuori
+
+Un piano che legge contiene funzioni: oltre la prima lettura non esiste
+finché non la si fa. Non lo si può mostrare per intero prima di eseguirlo.
+
+Lo script stampa alla fine, tutto insieme. Niente flusso, niente
+processi in parallelo: una pipeline su gigabyte resta alla shell, e va
+bene così.
