@@ -27,8 +27,9 @@ delle leggi e le tabelle del libro.
 * I pezzi
 
 Cinque file in =lisp/=. =sinopia-law= non dipende da nessuno;
-=sinopia-sum= da lui; =sinopia-codec=, =sinopia-edit= e =sinopia-effect=
-dai primi due (per =Result=) e non l'uno dall'altro. Solo funzioni, tranne una macro.
+=sinopia-sum= da lui; =sinopia-codec= e =sinopia-edit= dai primi due
+(per =Result=) e non l'uno dall'altro; =sinopia-effect= anche da
+=sinopia-codec=, per le opzioni e per mostrare un comando. Solo funzioni, tranne una macro.
 
 ** =sinopia-law=: le leggi come valori
 
@@ -112,6 +113,24 @@ I confini li hanno trovati le leggi:
 | =sinopia-argv= | =split-string-shell-command= / =shell-quote-argument= | =combine-and-quote-strings= non è l'inversa (perde =""=, apici) |
 | =sinopia-lines= | =split-string "\n"= / =concat=                      | ogni riga finisce con a capo: fuori il testo che non finisce così |
 
+Le opzioni di una riga di comando sono un codec per ogni specifica,
+sopra =sinopia-argv=:
+
+#+begin_example
+Spec  = List (nome, flag | value, doc)
+Value = (opzioni argomenti)        ; opzioni: alist nell'ordine della specifica
+
+sinopia-flags-parse : Spec × List String → Value (o errore)
+sinopia-flags-show  : Value → List String
+sinopia-flags-usage : Spec × [rientro] → String
+sinopia-flags-codec : nome × Spec → Codec Value
+#+end_example
+
+Confini: =--nome=valore= e =--nome valore= si leggono uguali, e si
+mostra il primo; di un'opzione data due volte resta l'ultima; dopo =--=
+tutto è argomento, e =--= si mostra solo se ce ne sono. Un trattino solo
+(=-h=) è un argomento.
+
 ** =sinopia-edit=: l'effetto come perimetro
 
 #+begin_example
@@ -147,14 +166,18 @@ viene prima, e =merge= non commuterebbe.
 #+begin_example
 Effect = (out testo) | (say testo)          ; stdout, stderr
        | (write percorso testo)
-       | (read percorso k) | (run argv k)   ; k : Result String → Plan
+       | (read percorso k)                  ; k : Result String → Plan
+       | (ask argv k) | (run argv k)        ; un comando che legge, uno che cambia
        | (exit codice)
 Plan   = List Effect
 World  = :files alist percorso → testo, :commands alist argv → Result
-Input  = argv, cwd                          ; valore, prima di ogni lettura
+Input  = argv, cwd, env                     ; valore, prima di ogni lettura
 
 sinopia-effect-denote  : Plan × [World] → (out err codice files)   ; il significato
 sinopia-effect-perform : Plan × [emit] → (out err codice nil)      ; l'unica uscita
+sinopia-effect-instead : Plan × (Effect → Plan) → Plan   ; al primo cambiamento
+sinopia-effect-dry     : Plan → Plan                     ; lo dice, e finisce lì
+sinopia-effect-reading : Plan → Plan                     ; lo rifiuta, codice 1
 sinopia-script-main    : (Input → Plan) → effetto    ; esegue, stampa, esce col codice
 sinopia-script-run     : → effetto                   ; l'entrata di bin/giornata
 #+end_example
@@ -166,12 +189,29 @@ prosegue va prima del resto; =exit= lascia il resto non fatto.
 stampa subito, e un errore a metà non si porta via ciò che era già uscito.
 
 Un comando è la lista dei suoi argomenti: non passa mai per una shell.
-=run= dà =(ok uscita)=, o =(err (exit codice errore))=.
+Dà =(ok uscita)=, o =(err (exit codice errore))=. Si /chiede/ (=ask=) se
+legge soltanto, si /esegue/ (=run=) se può cambiare qualcosa. Che un
+comando legga soltanto non lo controlla nessuno: lo si dichiara, una
+volta, dove il comando è scritto.
+
+Ciò che cambia il mondo si riconosce dal costruttore: =write= e =run=.
+Perciò un piano si trasforma in uno che non cambia niente, da piano a
+piano, senza toccare l'eliminatore. =sinopia-effect-dry= esegue letture e
+domande e al primo cambiamento lo dice; =sinopia-effect-reading= lo
+rifiuta. Il taglio entra anche nei piani con cui le letture proseguono.
+
+Sinopia è il motore: non sa che cosa sia un comando di uno script, il
+suo messaggio d'uso o il suo =--dry-run=. Uno script legge le sue opzioni
+con =sinopia-flags-parse= e, se vuole, passa il suo piano a
+=sinopia-effect-dry=: è una riga sua. Come gli script di una casa si
+somigliano lo decide la casa, in una libreria sua sopra questa.
 
 Legge:
 
 - fedeltà: =perform= in una cartella vuota dà ciò che =denote= dà su
   nessun file: stessa uscita, stesso codice, stessi file
+- a secco: un piano reso =dry= o =reading= lascia i file com'erano; =dry=
+  stampa ciò che il piano stampava prima, e dice un cambiamento solo
 
 L'entrata è un lanciatore, =giornata=: =emacs -Q --batch … -f
 sinopia-script-run -- script argomenti=. Dopo =--= Emacs non prende
@@ -203,9 +243,13 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
   valori qualunque.
 - Lo stato implicito (buffer corrente) non si toglie: sta in
   =sinopia-snapshot-read= e =sinopia-edit-apply=.
-- Un piano con =read= o =run= contiene funzioni: oltre la prima lettura
-  non esiste finché non la si fa. Non si confronta con =equal= e non si
-  mostra per intero senza eseguirlo.
+- Un piano che legge contiene funzioni: oltre la prima lettura non
+  esiste finché non la si fa. Non si confronta con =equal= e non si
+  mostra per intero: =dry= si ferma al primo cambiamento, perché ciò che
+  viene dopo può dipendere dalla sua risposta.
+- Nei due fold =next= dev'essere una chiamata di coda, o un piano lungo
+  scende quanto è lungo: per questo lì non ci sono =or= né guardie di
+  =pcase=.
 - I testi sono UTF-8. L'uscita di un comando arriva intera, quando ha
   finito: niente flusso fra processi, niente parallelismo. Una pipeline su
   gigabyte resta alla shell.
@@ -216,10 +260,10 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
 
 * Dopo
 
-- Per gli script, quando uno li chiede: i flag come specifica (un codec
-  sopra =sinopia-argv=, più il messaggio d'uso), stdin dichiarato,
-  l'ambiente nell'ingresso, pipeline e cartella dei comandi, =--dry-run=
-  (solo per i piani senza letture, o eseguendole).
+- Per gli script, quando uno li chiede: stdin dichiarato, l'uscita in
+  diretta di un comando lungo, pipeline, la cartella di un comando (il suo
+  ambiente si dà già con =env=, che è un comando), e una funzione del
+  flake che di uno script e dei suoi strumenti fa un'app.
 - =good-parts.el= in un posto solo, per Sinopia, Intonaco e gli script.
 - Altri codec: JSON, TSV, chiave=valore, =format=, la stringa di
   =interactive=, tempo, URL.

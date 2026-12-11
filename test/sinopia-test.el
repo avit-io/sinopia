@@ -148,6 +148,31 @@
   (should (equal (sinopia-codec-read sinopia-lines "a\n\nb\n") '(ok ("a" "" "b"))))
   (should (equal (car (sinopia-codec-read sinopia-lines "a\nb")) 'err)))
 
+(defconst sinopia-test--flags '((a flag "all of them") (b value "where to"))
+  "The options of the examples.")
+
+(seq-do #'sinopia-law-ert
+        (sinopia-codec-laws (sinopia-flags-codec 'sinopia-test-flags sinopia-test--flags)))
+
+(ert-deftest sinopia-flags-examples ()
+  (let ((parse (lambda (&rest argv) (sinopia-try (lambda () (sinopia-flags-parse sinopia-test--flags argv))))))
+    (should (equal (funcall parse) '(ok (nil nil))))
+    ;; In the order of the spec, wherever they were; the last of two stays.
+    (should (equal (funcall parse "x" "--b" "1" "--a" "--b=2" "y")
+                   '(ok (((a . t) (b . "2")) ("x" "y")))))
+    ;; A value is taken as it is, and so is all that follows --.
+    (should (equal (funcall parse "--b" "--a" "--" "--a" "--")
+                   '(ok (((b . "--a")) ("--a" "--")))))
+    (should (equal (funcall parse "--b=" "-a" "-") '(ok (((b . "")) ("-a" "-")))))
+    (should (equal (seq-map (lambda (argv) (car (apply parse argv)))
+                            '(("--c") ("--a=1") ("--b") ("--" "--c")))
+                   '(err err err ok)))
+    (should (equal (sinopia-flags-show '(((a . t) (b . "2")) ("x"))) '("--a" "--b=2" "--" "x")))
+    (should (equal (sinopia-flags-usage sinopia-test--flags "  ")
+                   "  --a  all of them\n  --b=VALUE  where to\n"))
+    (should (equal (sinopia-codec-read (sinopia-flags-codec 'f sinopia-test--flags) "--b 'x y' z")
+                   '(ok (((b . "x y")) ("z")))))))
+
 ;;;; Edits
 
 (defun sinopia-test--gen-parts (count)
@@ -335,6 +360,58 @@ Also in a narrowed buffer, and what is outside stays as it was."
                 (equal (sinopia-test--perform-in-a-directory plan)
                        (sinopia-effect-denote plan)))))
 
+(seq-do
+ #'sinopia-law-ert
+ (list
+  (sinopia-law 'sinopia-effect-dry-changes-nothing
+               "A dry plan leaves the files as they were, and prints what the plan did before."
+               (list (sinopia-test--gen-plan))
+               (lambda (plan)
+                 (pcase-let ((`(,out ,_ ,_ ,files) (sinopia-effect-denote (sinopia-effect-dry plan)))
+                             (`(,whole . ,_) (sinopia-effect-denote plan)))
+                   ;; The texts of the generator do not say "would": at most one change is said.
+                   (pcase (split-string out "would write ")
+                     (`(,before . ,said)
+                      (and (null files) (string-prefix-p before whole) (<= (length said) 1)))))))
+  (sinopia-law 'sinopia-effect-reading-changes-nothing
+               "A plan held to reading leaves the files as they were."
+               (list (sinopia-test--gen-plan))
+               (lambda (plan)
+                 (null (nth 3 (sinopia-effect-denote (sinopia-effect-reading plan))))))))
+
+(ert-deftest sinopia-effect-dry-and-reading-examples ()
+  (let* ((show (lambda (read) (list (sinopia-effect-out (format "%S" read)))))
+         (plan (list (sinopia-effect-out "1")
+                     (sinopia-effect-ask '("git" "status")
+                                         (lambda (_) (list (sinopia-effect-out "2")
+                                                           (sinopia-effect-run '("git" "push" "a b") show)
+                                                           (sinopia-effect-out "never"))))
+                     (sinopia-effect-write "a" "never")))
+         (reads (list (sinopia-effect-read "a" show) (sinopia-effect-ask '("ls") show)
+                      (sinopia-effect-exit 4) (sinopia-effect-write "a" "")))
+         (world '(:files (("a" . "A")) :commands ((("ls") . (ok "a\n"))))))
+    ;; What is asked is done; the first change, inside what follows a reading, is said.
+    (should (equal (sinopia-effect-denote (sinopia-effect-dry plan))
+                   '("12would run git push a\\ b\n" "" 0 nil)))
+    (should (equal (sinopia-effect-denote (sinopia-effect-reading plan))
+                   '("12" "refused, this only reads: run git push a\\ b\n" 1 nil)))
+    (should (equal (sinopia-effect-denote (sinopia-effect-dry (list (sinopia-effect-write "a" ""))))
+                   '("would write a\n" "" 0 nil)))
+    ;; A plan that leaves before it changes anything means what it meant.
+    (should (equal (sinopia-effect-denote (sinopia-effect-reading reads) world)
+                   (sinopia-effect-denote reads world)))
+    (should (equal (car (sinopia-effect-denote reads world)) "(ok \"A\")(ok \"a\n\")"))
+    ;; Long plans are cut, and gone through, without going deep.
+    (should (equal (length (sinopia-effect-dry (make-list 20000 (sinopia-effect-out "x")))) 20000))
+    (should (equal (length (car (sinopia-effect-denote (make-list 20000 (sinopia-effect-out "x")))))
+                   20000))))
+
+(ert-deftest sinopia-effect-perform-asks-as-it-runs ()
+  (should (equal (sinopia-effect-perform
+                  (list (sinopia-effect-ask '("printf" "a")
+                                            (lambda (read) (list (sinopia-effect-out (format "%S" read)))))))
+                 '("(ok \"a\")" "" 0 nil))))
+
 (ert-deftest sinopia-effect-denote-examples ()
   (let ((show (lambda (read) (list (sinopia-effect-out (format "%S" read))))))
     (should (equal (sinopia-effect-denote nil) '("" "" 0 nil)))
@@ -460,6 +537,19 @@ SCRIPT is a file, or the text of one to make."
                   (lambda (channel text) (setcar seen (cons (list channel text) (car seen)))))))
     (should (equal result '("ac" "b" 0 nil)))
     (should (equal (reverse (car seen)) '((out "a") (say "b") (out "c"))))))
+
+(ert-deftest sinopia-giornata-gives-the-environment-and-runs-dry ()
+  "The script reads its own option, and makes its plan dry: one line of its own."
+  (let ((process-environment (cons "SINOPIA_TEST=è qui" process-environment))
+        (script (concat ";;; -*- lexical-binding: t -*-\n"
+                        "(sinopia-script-main (lambda (input)"
+                        " (funcall (if (assq 'dry-run (car (sinopia-flags-parse '((dry-run flag \"\"))"
+                        " (sinopia-script-input-argv input)))) #'sinopia-effect-dry #'identity)"
+                        " (list (sinopia-effect-out (cdr (assoc \"SINOPIA_TEST\""
+                        " (sinopia-script-input-env input)))) (sinopia-effect-run (list \"false\") #'ignore)"
+                        " (sinopia-effect-exit 5)))))\n")))
+    (should (equal (sinopia-test--giornata script) '(5 "è qui" "")))
+    (should (equal (sinopia-test--giornata script "--dry-run") '(0 "è quiwould run false\n" "")))))
 
 (ert-deftest sinopia-giornata-makes-one-line-of-an-error ()
   (should (equal (sinopia-test--giornata ";;; -*- lexical-binding: t -*-\n(error \"boom\")\n")

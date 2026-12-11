@@ -117,6 +117,102 @@ e un testo che non finisce così non è letto.
 #+RESULTS:
 : (("a" "") (ok ("a")) err)
 
+* Chiedere ed eseguire
+
+Un comando che legge soltanto si /chiede/, con =sinopia-effect-ask=. Uno
+che può cambiare qualcosa si /esegue/, con =sinopia-effect-run=. Che =git
+status= non scriva non lo controlla nessuno: lo dici tu, una volta, lì
+dove scrivi il comando.
+
+Da quel momento ciò che cambia il mondo si riconosce dal costruttore:
+=write= e =run=. E un piano si può trasformare in uno che non cambia
+niente. =sinopia-effect-dry= fa le letture e le domande, e al primo
+cambiamento lo dice invece di farlo:
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (sinopia-effect-dry
+  (list (sinopia-effect-ask
+         '("git" "status" "--porcelain")
+         (lambda (stato)
+           (pcase stato
+             ('(ok "") (list (sinopia-effect-out "pulito\n")
+                             (sinopia-effect-run '("git" "push" "origin" "un ramo") #'ignore)))
+             (_ (list (sinopia-effect-say "ci sono modifiche\n") (sinopia-effect-exit 1))))))))
+ '(:commands ((("git" "status" "--porcelain") . (ok "")))))
+#+end_src
+
+#+RESULTS:
+: ("pulito
+: would run git push origin un\\ ramo
+: " "" 0 nil)
+
+Si ferma lì, perché ciò che verrebbe dopo può dipendere dalla risposta
+di quel comando. =sinopia-effect-reading= è il fratello severo: tiene un
+piano alla sola lettura, e un cambiamento lo rifiuta.
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (sinopia-effect-reading (list (sinopia-effect-write "nota.txt" ""))))
+#+end_src
+
+#+RESULTS:
+: ("" "refused, this only reads: write nota.txt
+: " 1 nil)
+
+Nessuno dei due tocca =sinopia-effect-perform=: sono funzioni da un piano
+a un piano.
+
+* Le opzioni
+
+Le opzioni di uno script si leggono da una specifica, che è un dato:
+
+#+begin_src emacs-lisp
+(sinopia-flags-parse '((dry-run flag "dire invece di fare") (verso value "dove"))
+                     '("a" "--verso" "qui" "--dry-run" "--" "--b"))
+#+end_src
+
+#+RESULTS:
+: (((dry-run . t) (verso . "qui")) ("a" "--b"))
+
+Che cosa farne lo decide lo script. Il =--dry-run=, per esempio, è una
+riga sua: se l'opzione c'è, il piano passa da =sinopia-effect-dry=.
+
+#+begin_src emacs-lisp :results silent
+(defun libro-copia-piano (ingresso)
+  "Il piano: copia il primo argomento dove dice --verso."
+  (pcase-let* ((`(,opzioni (,file))
+                (sinopia-flags-parse '((dry-run flag "dire invece di fare") (verso value "dove"))
+                                     (sinopia-script-input-argv ingresso)))
+               (piano (list (sinopia-effect-read
+                             file
+                             (pcase-lambda (`(,_ ,testo))
+                               (list (sinopia-effect-write (alist-get 'verso opzioni) testo)))))))
+    (if (alist-get 'dry-run opzioni) (sinopia-effect-dry piano) piano)))
+#+end_src
+
+#+begin_src emacs-lisp
+(seq-map (lambda (argv)
+           (sinopia-effect-denote (libro-copia-piano (sinopia-script-input :argv argv))
+                                  '(:files (("a" . "ciao\n")))))
+         '(("a" "--verso=b")
+           ("a" "--verso=b" "--dry-run")))
+#+end_src
+
+#+RESULTS:
+: (("" "" 0 (("a" . "ciao
+: ") ("b" . "ciao
+: "))) ("would write b
+: " "" 0 (("a" . "ciao
+: "))))
+
+L'ingresso porta anche l'ambiente del processo, =sinopia-script-input-env=:
+un valore come gli argomenti, che il piano riceve e non va a cercare.
+
+Sinopia si ferma qui. Come uno script chiama i suoi comandi, che cosa
+scrive nel suo aiuto, quando chiede una conferma: sono scelte di chi
+scrive gli script, non del motore.
+
 * Lo script
 
 Un file che comincia con queste due righe, e finisce consegnando il suo
@@ -174,7 +270,8 @@ la legge è corta.
 * Che cosa resta fuori
 
 Un piano che legge contiene funzioni: oltre la prima lettura non esiste
-finché non la si fa. Non lo si può mostrare per intero prima di eseguirlo.
+finché non la si fa. Non lo si può mostrare per intero prima di
+eseguirlo: per questo =sinopia-effect-dry= si ferma al primo cambiamento.
 
 L'uscita di un comando arriva intera, quando ha finito. Niente flusso
 fra processi, niente parallelismo: una pipeline su gigabyte resta alla

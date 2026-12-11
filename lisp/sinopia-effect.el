@@ -13,8 +13,14 @@
 ;; it does to the disk what the meaning does to the alist.  So a script is tested on values,
 ;; and the effect is tested once, for every script there will be.
 ;;
-;; An effect that reads (`read', `run') carries a function: from the result of the reading to
-;; the plan that goes on.  A command is the list of its arguments, never a string for a shell.
+;; An effect that reads (`read', `ask', `run') carries a function: from the result of the
+;; reading to the plan that goes on.  A command is the list of its arguments, never a string
+;; for a shell.  It is asked (`ask') if it only reads, and run (`run') if it may change
+;; something: nobody can check that, so it is said, once, where the command is written.
+;;
+;; Since what changes the world is known by its constructor, a plan can be made into one that
+;; changes nothing: `sinopia-effect-dry' says the first change instead of making it, and
+;; `sinopia-effect-reading' refuses it.  Both are functions from a plan to a plan.
 ;;
 ;; A script is a file that starts with these two lines, and is run by bin/giornata:
 ;;   #!/usr/bin/env giornata
@@ -28,6 +34,7 @@
 (require 'subr-x)
 (require 'sinopia-law)
 (require 'sinopia-sum)
+(require 'sinopia-codec)
 
 ;;;; The sum
 
@@ -36,6 +43,7 @@
   (say text)                            ; on the standard error
   (write path text)
   (read path k)                         ; K takes (ok TEXT) or (err REASON) and gives a plan
+  (ask argv k)                          ; a command that only reads; K as for `run'
   (run argv k)                          ; K takes (ok OUTPUT) or (err REASON) and gives a plan
   (exit code))
 
@@ -60,6 +68,11 @@ goes on with comes before the rest; `exit' leaves the rest undone."
       (`((write ,path ,text) . ,rest) (next rest out err (funcall write state path text)))
       (`((read ,path ,k) . ,rest)
        (next (append (funcall k (funcall read state path)) rest) out err state))
+      ;; One clause for each, not an `or' of patterns: `pcase' would put what they share in a
+      ;; function, `next' would no longer be a tail call, and a long plan would go as deep as
+      ;; it is long.
+      (`((ask ,argv ,k) . ,rest)
+       (next (append (funcall k (funcall run state argv)) rest) out err state))
       (`((run ,argv ,k) . ,rest)
        (next (append (funcall k (funcall run state argv)) rest) out err state))
       (`((exit ,code) . ,_) (list out err code state))
@@ -86,6 +99,50 @@ files afterwards, sorted by path.  A file that is not there reads as
        (let ((command (assoc argv commands)))
          (if command (cdr command) (sinopia-err (list 'no-answer argv)))))
      #'ignore)))
+
+;;;; Plans that change nothing
+
+(defun sinopia-effect-instead (plan instead)
+  "PLAN up to its first effect that changes the world: a `write' or a `run'.
+INSTEAD takes that effect and gives the plan that takes its place.  The plans
+that the readings go on with are cut in the same way, each at its own first
+change: for nothing to follow at all, the plan of INSTEAD ends with `exit'."
+  ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--fold'.
+  (named-let next ((rest plan) (done nil))
+    (let* ((effect (car rest))
+           (tag (car-safe effect)))
+      (cond ((null rest) (reverse done))
+            ((memq tag '(write run)) (append (reverse done) (funcall instead effect)))
+            ((memq tag '(read ask))
+             (pcase-let ((`(,_ ,what ,k) effect))
+               (next (cdr rest)
+                     (cons (list tag what
+                                 (lambda (result)
+                                   (sinopia-effect-instead (funcall k result) instead)))
+                           done))))
+            (t (next (cdr rest) (cons effect done)))))))
+
+(defun sinopia-effect--words (effect)
+  "EFFECT, a `write' or a `run', in a few words."
+  (pcase-exhaustive effect
+    (`(write ,path ,_) (format "write %s" path))
+    (`(run ,argv ,_) (format "run %s" (sinopia-codec-show sinopia-argv argv)))))
+
+(defun sinopia-effect-dry (plan)
+  "PLAN, but its first change is printed instead of made, and it ends there.
+What it reads and asks, it does: that is how it knows what it would change."
+  (sinopia-effect-instead
+   plan (lambda (effect)
+          (list (sinopia-effect-out (format "would %s\n" (sinopia-effect--words effect)))
+                (sinopia-effect-exit 0)))))
+
+(defun sinopia-effect-reading (plan)
+  "PLAN, held to reading: at its first change it says so and leaves with 1."
+  (sinopia-effect-instead
+   plan (lambda (effect)
+          (list (sinopia-effect-say (format "refused, this only reads: %s\n"
+                                            (sinopia-effect--words effect)))
+                (sinopia-effect-exit 1)))))
 
 ;;;; The effect
 
@@ -128,12 +185,14 @@ lost."
 
 ;;;; A script
 
-(cl-defstruct (sinopia-script-input (:constructor sinopia-script-input (&key argv cwd))
+(cl-defstruct (sinopia-script-input (:constructor sinopia-script-input (&key argv cwd env))
                                     (:copier nil))
   "What a script may know before it reads anything, as a value.
-ARGV is the list of its arguments and CWD the directory it was started in."
+ARGV is the list of its arguments, CWD the directory it was started in, and ENV
+the environment of the process: an alist from the names to the values."
   (argv nil :read-only t)
-  (cwd nil :read-only t))
+  (cwd nil :read-only t)
+  (env nil :read-only t))
 
 (defvar sinopia-script-argv nil
   "The arguments of the script that `sinopia-script-run' is running.")
@@ -153,8 +212,14 @@ ARGV is the list of its arguments and CWD the directory it was started in."
 Emacs leaves with the code of the plan."
   (kill-emacs
    (nth 2 (sinopia-effect-perform
-           (funcall plan (sinopia-script-input :argv sinopia-script-argv
-                                               :cwd default-directory))
+           (funcall plan (sinopia-script-input
+                          :argv sinopia-script-argv
+                          :cwd default-directory
+                          :env (seq-map (lambda (variable)
+                                          (let ((equals (string-search "=" variable)))
+                                            (cons (substring variable 0 equals)
+                                                  (and equals (substring variable (1+ equals))))))
+                                        process-environment)))
            #'sinopia-script--print))))
 
 (defun sinopia-script--lexical-p (file)

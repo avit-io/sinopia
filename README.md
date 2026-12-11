@@ -82,6 +82,11 @@ Una *giornata* è la porzione d'affresco dipinta in un giorno. Uno script cominc
    (list (sinopia-effect-out (format "%S\n" (sinopia-script-input-argv ingresso))))))
 ```
 
+Un comando che legge si chiede (`sinopia-effect-ask`), uno che cambia si esegue
+(`sinopia-effect-run`): così `sinopia-effect-dry` sa dire il primo cambiamento invece di farlo.
+Le opzioni si leggono da una specifica con `sinopia-flags-parse`. Il resto (i comandi di uno
+script, il suo aiuto, le sue conferme) è di chi scrive gli script, non del motore.
+
 `giornata` è `bin/giornata` in un checkout, oppure `nix run github:avit-io/sinopia#giornata`.
 Un esempio con le sue prove è in [test/giornata/conta.el](test/giornata/conta.el).
 
