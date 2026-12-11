@@ -2,3 +2,5 @@
 *.elc
 /result
 /result-*
+# The site (make site)
+/_build
