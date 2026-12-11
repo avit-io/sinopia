@@ -22,18 +22,20 @@
         });
       };
 
+      # The Emacs that has Sinopia, for the pkgs of the caller: what runs a script, and what
+      # runs its tests (`emacs -Q --batch -l tests.el -f ert-run-tests-batch-and-exit`).
+      lib.emacs = pkgs:
+        (pkgs.extend self.overlays.default).emacs-nox.pkgs.withPackages (epkgs: [ epkgs.sinopia ]);
+
       # For those who offer a script as a program: `lib.giornata pkgs { name; script; }` is a
       # package whose bin/NAME runs SCRIPT, with the programs of runtimeInputs before the PATH it
       # finds, and the directories of loadPath where `require' looks. It takes the pkgs of the
       # caller, so it is of whatever system they are.
       lib.giornata = pkgs: { name, script, runtimeInputs ? [ ], loadPath ? [ ] }:
-        let
-          emacs = (pkgs.extend self.overlays.default).emacs-nox.pkgs.withPackages (epkgs: [ epkgs.sinopia ]);
-        in
         pkgs.writeShellApplication {
           inherit name runtimeInputs;
           text = ''
-            exec ${emacs}/bin/emacs -Q --batch ${pkgs.lib.concatMapStringsSep " " (dir: "-L ${dir}") loadPath} \
+            exec ${self.lib.emacs pkgs}/bin/emacs -Q --batch ${pkgs.lib.concatMapStringsSep " " (dir: "-L ${dir}") loadPath} \
               -l sinopia-effect -f sinopia-script-run -- ${script} "$@"
           '';
         };
@@ -44,7 +46,7 @@
         # What `#!/usr/bin/env giornata` finds: an Emacs that has Sinopia, running the script
         # that follows. bin/giornata does the same with the Sinopia of a checkout.
         giornata = pkgs.writeShellScriptBin "giornata" ''
-          exec ${pkgs.emacs-nox.pkgs.withPackages (epkgs: [ epkgs.sinopia ])}/bin/emacs \
+          exec ${self.lib.emacs pkgs}/bin/emacs \
             -Q --batch -l sinopia-effect -f sinopia-script-run -- "$@"
         '';
       };
@@ -70,7 +72,7 @@
 
         # The package, as another flake would take it: an Emacs that has it finds it.
         package = pkgs.runCommand "sinopia-test-package"
-          { nativeBuildInputs = [ (pkgs.emacs-nox.pkgs.withPackages (epkgs: [ epkgs.sinopia ])) ]; } ''
+          { nativeBuildInputs = [ (self.lib.emacs pkgs) ]; } ''
           export HOME=$TMPDIR
           emacs --batch --eval "(progn (require 'sinopia) (princ (sinopia-codec-read sinopia-key \"C-x C-f\")))"
           touch $out
@@ -112,6 +114,20 @@
           } ''
           export HOME=$TMPDIR
           test "$(saluta --greeting 'a b')" = "A B"
+          touch $out
+        '';
+
+        # The tests of a script, as another flake would run them: the script is loaded and not
+        # run, and its plan is taken without a world.
+        script-test = pkgs.runCommand "sinopia-test-script-test"
+          { nativeBuildInputs = [ (self.lib.emacs pkgs) ]; } ''
+          export HOME=$TMPDIR
+          emacs -Q --batch -l sinopia-effect --eval '(progn
+            (sinopia-script-load "${./test/giornata/conta.el}")
+            (unless (equal (sinopia-effect-denote (conta-plan (sinopia-script-input :argv (list "a")))
+                                                  (list :files (list (cons "a" "TODO\n"))))
+                           (list "1 a\n" "" 0 (list (cons "a" "TODO\n"))))
+              (kill-emacs 1)))'
           touch $out
         '';
       };
