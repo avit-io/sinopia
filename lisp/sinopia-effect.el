@@ -15,7 +15,7 @@
 ;;
 ;; An effect that reads (`read', `ask', `run') carries a function: from the result of the
 ;; reading to the plan that goes on.  A command is the list of its arguments, never a string
-;; for a shell.  It is asked (`ask') if it only reads, and run (`run') if it may change
+;; for a shell.  One that exits with a code that is not zero gives (err (exit CODE OUTPUT ERROR)).  It is asked (`ask') if it only reads, and run (`run') if it may change
 ;; something: nobody can check that, so it is said, once, where the command is written.
 ;;
 ;; Since what changes the world is known by its constructor, a plan can be made into one that
@@ -155,8 +155,10 @@ What it reads and asks, it does: that is how it knows what it would change."
 
 (defun sinopia-effect--run-process (_state argv)
   "Run the command ARGV, a list of strings, with no shell and no input.
-The result is (ok OUTPUT) if it exits with zero, (err (exit CODE ERROR)) if it
-does not, and (err CONDITION) if it could not be started."
+The result is (ok OUTPUT) if it exits with zero, (err (exit CODE OUTPUT ERROR))
+if it does not, and (err CONDITION) if it could not be started.  What it printed
+is kept either way: a code that is not zero is not always a failure, and then
+the answer is in OUTPUT."
   (let ((errors (make-temp-file "sinopia-effect")))
     (unwind-protect
         (with-temp-buffer
@@ -164,8 +166,9 @@ does not, and (err CONDITION) if it could not be started."
                   (lambda () (apply #'call-process (car argv) nil (list t errors) nil (cdr argv))))
             ('(ok 0) (sinopia-ok (buffer-string)))
             (`(ok ,code)
-             (sinopia-err (list 'exit code (with-temp-buffer (insert-file-contents errors)
-                                                             (buffer-string)))))
+             (sinopia-err (list 'exit code (buffer-string)
+                                (with-temp-buffer (insert-file-contents errors)
+                                                  (buffer-string)))))
             (failed failed)))
       (delete-file errors))))
 

@@ -104,6 +104,27 @@ rilegge. Nel mondo finto la risposta del comando si dichiara:
 : ("2 file
 : " "" 0 nil)
 
+Un comando che esce con un codice diverso da zero risponde =(err (exit
+codice uscita errore))=. Ciò che ha stampato resta, perché non sempre è un
+fallimento: =git diff --exit-code= esce con 1 quando una differenza c'è,
+e la differenza è la sua uscita.
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (list (sinopia-effect-ask
+        '("git" "diff" "--exit-code" "--stat")
+        (lambda (risposta)
+          (pcase risposta
+            (`(ok ,_) (list (sinopia-effect-out "niente è cambiato\n")))
+            (`(err (exit 1 ,uscita ,_)) (list (sinopia-effect-out uscita)))
+            (`(err ,_) (list (sinopia-effect-say "git non risponde\n") (sinopia-effect-exit 1)))))))
+ '(:commands ((("git" "diff" "--exit-code" "--stat") . (err (exit 1 " a.el | 2 +-\n" ""))))))
+#+end_src
+
+#+RESULTS:
+: (" a.el | 2 +-
+: " "" 0 nil)
+
 =sinopia-lines= è un codec come quelli del terzo capitolo. Dice dove sta
 il confine che =split-string= non dice: ogni riga finisce con un a capo,
 e un testo che non finisce così non è letto.
