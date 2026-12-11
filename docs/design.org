@@ -154,7 +154,7 @@ World  = :files alist percorso → testo, :commands alist argv → Result
 Input  = argv, cwd                          ; valore, prima di ogni lettura
 
 sinopia-effect-denote  : Plan × [World] → (out err codice files)   ; il significato
-sinopia-effect-perform : Plan → (out err codice nil)               ; l'unica uscita
+sinopia-effect-perform : Plan × [emit] → (out err codice nil)      ; l'unica uscita
 sinopia-script-main    : (Input → Plan) → effetto    ; esegue, stampa, esce col codice
 sinopia-script-run     : → effetto                   ; l'entrata di bin/giornata
 #+end_example
@@ -162,6 +162,8 @@ sinopia-script-run     : → effetto                   ; l'entrata di bin/giorna
 I due eliminatori sono un solo fold su tre funzioni (leggi, scrivi,
 esegui): cambia il mondo che gli si dà. Il piano con cui una lettura
 prosegue va prima del resto; =exit= lascia il resto non fatto.
+=perform= consegna a =emit= ciò che si stampa, man mano: uno script lo
+stampa subito, e un errore a metà non si porta via ciò che era già uscito.
 
 Un comando è la lista dei suoi argomenti: non passa mai per una shell.
 =run= dà =(ok uscita)=, o =(err (exit codice errore))=.
@@ -204,8 +206,11 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
 - Un piano con =read= o =run= contiene funzioni: oltre la prima lettura
   non esiste finché non la si fa. Non si confronta con =equal= e non si
   mostra per intero senza eseguirlo.
-- Uno script stampa alla fine, tutto insieme; i testi sono UTF-8. Niente
-  streaming, niente parallelismo: una pipeline su gigabyte resta alla shell.
+- I testi sono UTF-8. L'uscita di un comando arriva intera, quando ha
+  finito: niente flusso fra processi, niente parallelismo. Una pipeline su
+  gigabyte resta alla shell.
+- Uno script non è tutto o niente come un edit: un errore a metà lascia
+  i file già scritti.
 - Nessun controllo statico di copertura: =pcase-exhaustive= avvisa a
   tempo d'esecuzione.
 

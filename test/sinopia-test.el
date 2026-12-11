@@ -440,6 +440,27 @@ SCRIPT is a file, or the text of one to make."
     (should (equal (list code out) '(2 "")))
     (should (string-match-p "no lexical-binding: t in the first two lines" err))))
 
+(ert-deftest sinopia-giornata-keeps-what-was-printed-before-an-error ()
+  "A write that cannot be done: what the plan had printed is there, and the code is 1."
+  (pcase-let ((`(,code ,out ,err)
+               (sinopia-test--giornata
+                (concat ";;; -*- lexical-binding: t -*-\n"
+                        "(sinopia-script-main (lambda (_) (list (sinopia-effect-out \"before\")"
+                        " (sinopia-effect-say \"said\n\")"
+                        " (sinopia-effect-write \"/sinopia-no-such-directory/a\" \"\")"
+                        " (sinopia-effect-out \"after\"))))\n"))))
+    (should (equal (list code out) '(1 "before")))
+    (should (string-prefix-p "said\n" err))
+    (should (equal (length (split-string err "\n" t)) 2))))
+
+(ert-deftest sinopia-effect-perform-gives-what-is-printed-as-it-comes ()
+  (let* ((seen (list nil))
+         (result (sinopia-effect-perform
+                  (list (sinopia-effect-out "a") (sinopia-effect-say "b") (sinopia-effect-out "c"))
+                  (lambda (channel text) (setcar seen (cons (list channel text) (car seen)))))))
+    (should (equal result '("ac" "b" 0 nil)))
+    (should (equal (reverse (car seen)) '((out "a") (say "b") (out "c"))))))
+
 (ert-deftest sinopia-giornata-makes-one-line-of-an-error ()
   (should (equal (sinopia-test--giornata ";;; -*- lexical-binding: t -*-\n(error \"boom\")\n")
                  '(1 "" "boom\n"))))

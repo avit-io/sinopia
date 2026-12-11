@@ -176,6 +176,10 @@ la legge è corta.
 Un piano che legge contiene funzioni: oltre la prima lettura non esiste
 finché non la si fa. Non lo si può mostrare per intero prima di eseguirlo.
 
-Lo script stampa alla fine, tutto insieme. Niente flusso, niente
-processi in parallelo: una pipeline su gigabyte resta alla shell, e va
-bene così.
+L'uscita di un comando arriva intera, quando ha finito. Niente flusso
+fra processi, niente parallelismo: una pipeline su gigabyte resta alla
+shell, e va bene così.
+
+E uno script non è tutto o niente, come lo era l'edit: se a metà qualcosa
+va storto, ciò che ha già stampato è stampato e i file già scritti
+restano scritti.

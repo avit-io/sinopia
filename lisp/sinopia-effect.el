@@ -41,17 +41,22 @@
 
 ;;;; The one eliminator, on a world given by three functions
 
-(defun sinopia-effect--fold (plan state read write run)
+(defun sinopia-effect--fold (plan state read write run emit)
   "Go through PLAN from STATE and give the list (OUT ERR CODE STATE).
 The world is three functions: READ takes the state and a path and gives a
 result; WRITE takes the state, a path and a text and gives the new state; RUN
-takes the state and a list of arguments and gives a result.  The plan that a
-reading goes on with comes before the rest; `exit' leaves the rest undone."
+takes the state and a list of arguments and gives a result.  EMIT is called
+with `out' or `say' and the text, as each is printed.  The plan that a reading
+goes on with comes before the rest; `exit' leaves the rest undone."
   (named-let next ((plan plan) (out "") (err "") (state state))
     (pcase plan
       ('nil (list out err 0 state))
-      (`((out ,text) . ,rest) (next rest (concat out text) err state))
-      (`((say ,text) . ,rest) (next rest out (concat err text) state))
+      (`((out ,text) . ,rest)
+       (funcall emit 'out text)
+       (next rest (concat out text) err state))
+      (`((say ,text) . ,rest)
+       (funcall emit 'say text)
+       (next rest out (concat err text) state))
       (`((write ,path ,text) . ,rest) (next rest out err (funcall write state path text)))
       (`((read ,path ,k) . ,rest)
        (next (append (funcall k (funcall read state path)) rest) out err state))
@@ -79,7 +84,8 @@ files afterwards, sorted by path.  A file that is not there reads as
                           (seq-remove (lambda (file) (equal (car file) path)) files))))
      (lambda (_files argv)
        (let ((command (assoc argv commands)))
-         (if command (cdr command) (sinopia-err (list 'no-answer argv))))))))
+         (if command (cdr command) (sinopia-err (list 'no-answer argv)))))
+     #'ignore)))
 
 ;;;; The effect
 
@@ -105,17 +111,20 @@ does not, and (err CONDITION) if it could not be started."
             (failed failed)))
       (delete-file errors))))
 
-(defun sinopia-effect-perform (plan)
+(defun sinopia-effect-perform (plan &optional emit)
   "Do PLAN to the world, from `default-directory': the list (OUT ERR CODE nil).
 This is where files are read and written and commands are run, and only here.
-What the plan prints is not printed: it is in OUT and ERR."
+What the plan prints is in OUT and ERR; it is also given to EMIT as it comes,
+with `out' or `say' before it, so that what was printed before an error is not
+lost."
   ;; ponytail: texts are UTF-8; bytes when a script needs them.
   (let ((coding-system-for-read 'utf-8-unix)
         (coding-system-for-write 'utf-8-unix))
     (sinopia-effect--fold plan nil
                           #'sinopia-effect--read-file
                           (lambda (_state path text) (write-region text nil path nil 'silent) nil)
-                          #'sinopia-effect--run-process)))
+                          #'sinopia-effect--run-process
+                          (or emit #'ignore))))
 
 ;;;; A script
 
@@ -129,23 +138,24 @@ ARGV is the list of its arguments and CWD the directory it was started in."
 (defvar sinopia-script-argv nil
   "The arguments of the script that `sinopia-script-run' is running.")
 
-(defun sinopia-script--leave (code out err)
-  "Print OUT and ERR where they belong and leave Emacs with CODE."
+(defun sinopia-script--print (channel text)
+  "Print TEXT on the standard output, or on the standard error if CHANNEL is `say'."
   (let ((coding-system-for-write 'utf-8-unix))
-    (princ out)
-    (princ err #'external-debugging-output))
+    (princ text (and (eq channel 'say) #'external-debugging-output))))
+
+(defun sinopia-script--leave (code err)
+  "Print ERR on the standard error and leave Emacs with CODE."
+  (sinopia-script--print 'say err)
   (kill-emacs code))
 
 (defun sinopia-script-main (plan)
   "Run a script: PLAN takes the input and gives the plan to do.
 Emacs leaves with the code of the plan."
-  ;; ponytail: what the plan prints comes out at the end, all at once; stream it when a script
-  ;; runs long enough for someone to wait on it.
-  (pcase-let ((`(,out ,err ,code . ,_)
-               (sinopia-effect-perform
-                (funcall plan (sinopia-script-input :argv sinopia-script-argv
-                                                    :cwd default-directory)))))
-    (sinopia-script--leave code out err)))
+  (kill-emacs
+   (nth 2 (sinopia-effect-perform
+           (funcall plan (sinopia-script-input :argv sinopia-script-argv
+                                               :cwd default-directory))
+           #'sinopia-script--print))))
 
 (defun sinopia-script--lexical-p (file)
   "Whether FILE says lexical-binding: t in its first two lines."
@@ -167,16 +177,16 @@ one line; with GIORNATA_DEBUG in the environment the error shows its backtrace."
           sinopia-script-argv argv
           backtrace-on-error-noninteractive (and debug t))
     (cond ((not (and script (file-regular-p script)))
-           (sinopia-script--leave 2 "" (format "giornata: no script %s\n" (or script ""))))
+           (sinopia-script--leave 2 (format "giornata: no script %s\n" (or script ""))))
           ((not (sinopia-script--lexical-p script))
            (sinopia-script--leave
-            2 "" (format "giornata: %s: no lexical-binding: t in the first two lines\n" script)))
+            2 (format "giornata: %s: no lexical-binding: t in the first two lines\n" script)))
           ;; A full name: `load' would look for a relative one along the load-path.
           (debug (load (expand-file-name script) nil t t))
           (t (condition-case condition
                  (load (expand-file-name script) nil t t)
                (error (sinopia-script--leave
-                       1 "" (concat (error-message-string condition) "\n"))))))))
+                       1 (concat (error-message-string condition) "\n"))))))))
 
 (provide 'sinopia-effect)
 ;;; sinopia-effect.el ends here
