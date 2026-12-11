@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "bottega": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796576744,
+        "narHash": "sha256-Sd5ZOy6WEXvPdjjFlWLLInqRZUxpoSr38ED9VTxV9AQ=",
+        "owner": "avit-io",
+        "repo": "bottega",
+        "rev": "14501fe29fdf9338ae2b27bdd88c0a45dc118c5f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "avit-io",
+        "repo": "bottega",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1796759870,
@@ -18,6 +34,7 @@
     },
     "root": {
       "inputs": {
+        "bottega": "bottega",
         "nixpkgs": "nixpkgs"
       }
     }
