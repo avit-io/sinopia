@@ -25,7 +25,8 @@
 ;; A script is a file that starts with these two lines, and is run by bin/giornata:
 ;;   #!/usr/bin/env giornata
 ;;   ;;; -*- lexical-binding: t -*-
-;; and that ends with (sinopia-script-main #'its-plan).
+;; and that ends with (sinopia-script-main #'its-plan).  Its tests load it with
+;; `sinopia-script-load', which does not run it.
 
 ;;; Code:
 
@@ -207,20 +208,31 @@ the environment of the process: an alist from the names to the values."
   (sinopia-script--print 'say err)
   (kill-emacs code))
 
+(defvar sinopia-script--loading nil
+  "Whether `sinopia-script-load' is loading a script, only to have its functions.")
+
 (defun sinopia-script-main (plan)
   "Run a script: PLAN takes the input and gives the plan to do.
-Emacs leaves with the code of the plan."
-  (kill-emacs
-   (nth 2 (sinopia-effect-perform
-           (funcall plan (sinopia-script-input
-                          :argv sinopia-script-argv
-                          :cwd default-directory
-                          :env (seq-map (lambda (variable)
-                                          (let ((equals (string-search "=" variable)))
-                                            (cons (substring variable 0 equals)
-                                                  (and equals (substring variable (1+ equals))))))
-                                        process-environment)))
-           #'sinopia-script--print))))
+Emacs leaves with the code of the plan.  Under `sinopia-script-load' nothing is
+done."
+  (unless sinopia-script--loading
+    (kill-emacs
+     (nth 2 (sinopia-effect-perform
+             (funcall plan (sinopia-script-input
+                            :argv sinopia-script-argv
+                            :cwd default-directory
+                            :env (seq-map (lambda (variable)
+                                            (let ((equals (string-search "=" variable)))
+                                              (cons (substring variable 0 equals)
+                                                    (and equals (substring variable (1+ equals))))))
+                                          process-environment)))
+             #'sinopia-script--print)))))
+
+(defun sinopia-script-load (file)
+  "Load the script FILE without running it: its last line does nothing.
+For the tests of a script, which take its plan with `sinopia-effect-denote'."
+  (let ((sinopia-script--loading t))
+    (load (expand-file-name file) nil t t)))
 
 (defun sinopia-script--lexical-p (file)
   "Whether FILE says lexical-binding: t in its first two lines."

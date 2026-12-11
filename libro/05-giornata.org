@@ -261,6 +261,9 @@ Il piano si prova da solo, con un ingresso scritto a mano:
 : ciao, a b
 : " "" 0 nil)
 
+Le prove di uno script vero lo caricano con =sinopia-script-load=, che
+non lo esegue: l'ultima riga non fa niente, e le sue funzioni ci sono.
+
 =giornata= è il lanciatore: avvia Emacs senza configurazione e gli passa
 lo script e i suoi argomenti dopo un =--=, così =--version= arriva allo
 script e non a Emacs. Rifiuta un file che non è lessicale. Un errore

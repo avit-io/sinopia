@@ -185,6 +185,7 @@ sinopia-effect-dry     : Plan → Plan                     ; lo dice, e finisce 
 sinopia-effect-reading : Plan → Plan                     ; lo rifiuta, codice 1
 sinopia-script-main    : (Input → Plan) → effetto    ; esegue, stampa, esce col codice
 sinopia-script-run     : → effetto                   ; l'entrata di bin/giornata
+sinopia-script-load    : file → effetto              ; lo carica senza eseguirlo: per le prove
 #+end_example
 
 I due eliminatori sono un solo fold su tre funzioni (leggi, scrivi,
@@ -228,6 +229,8 @@ Il flake dà =lib.giornata pkgs { name; script; runtimeInputs; loadPath; }=:
 un pacchetto il cui programma esegue lo script, con i suoi strumenti
 davanti al =PATH= che trova e le sue librerie nel =load-path=. Prende i
 =pkgs= di chi lo chiama, quindi è del sistema di chi lo chiama.
+=lib.emacs pkgs= è l'Emacs che ha Sinopia: quello che esegue lo script, e
+quello con cui se ne eseguono le prove.
 
 * Tre casi, dall'inizio alla fine
 

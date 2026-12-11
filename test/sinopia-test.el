@@ -462,9 +462,8 @@ Also in a narrowed buffer, and what is outside stays as it was."
 
 (ert-deftest sinopia-a-script-is-tested-without-a-disk ()
   "The plan of the example, on files that are an alist."
-  ;; Loading the script would run it: here its last line does nothing.
-  (cl-letf (((symbol-function 'sinopia-script-main) #'ignore))
-    (load sinopia-test--conta nil t t))
+  ;; Loading the script would run it: `sinopia-script-load' does not.
+  (sinopia-script-load sinopia-test--conta)
   (let ((files '(:files (("a" . "TODO one\nnothing\nTODO two\n") ("cut" . "TODO")))))
     (should (equal (sinopia-effect-denote (conta-plan (sinopia-script-input :argv '("a" "a"))) files)
                    (list "2 a\n2 a\n" "" 0 (plist-get files :files))))

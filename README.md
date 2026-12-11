@@ -98,6 +98,9 @@ packages.conta = sinopia.lib.giornata pkgs {
 };
 ```
 
+Le sue prove lo caricano senza eseguirlo, con `(sinopia-script-load "conta.el")`, e ne prendono
+il piano con `sinopia-effect-denote`. L'Emacs con cui eseguirle è `sinopia.lib.emacs pkgs`.
+
 `giornata` è `bin/giornata` in un checkout, oppure `nix run github:avit-io/sinopia#giornata`.
 Un esempio con le sue prove è in [test/giornata/conta.el](test/giornata/conta.el).
 
