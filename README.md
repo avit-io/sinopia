@@ -41,7 +41,8 @@ Un linguaggio non tipizzato ha un tipo solo, una grande somma. Tre affermazioni,
    in una funzione sola (`sinopia-edit`), e il mondo di uno script in un'altra (`sinopia-effect`).
 
 Il disegno, con le firme e i limiti, è in [docs/design.org](docs/design.org). Il libro, con gli
-esempi valutati, è in [libro/](libro/README.org).
+esempi valutati, è in [libro/](libro/README.org); che cosa scrivere, caso per caso, lo dice
+[la guida](libro/guida.org).
 
 ## Provarlo
 
