@@ -138,14 +138,24 @@ and a text that does not end with a newline is not read.")
 
 ;;;; Options: ("--all" "--to=x" "--" "a") and what was asked
 
+;; What cannot be read is said by a condition that carries the option, as written without its
+;; value: `sinopia-try' makes it (err (sinopia-flags-unknown "--c")), which `pcase' takes
+;; apart.  Whoever wants one line still has `error-message-string'.
+(define-error 'sinopia-flags-error "Option that cannot be read")
+(define-error 'sinopia-flags-unknown "Unknown option" 'sinopia-flags-error)
+(define-error 'sinopia-flags-no-value "Option that takes no value" 'sinopia-flags-error)
+(define-error 'sinopia-flags-wants-value "Option that wants a value" 'sinopia-flags-error)
+
 (defun sinopia-flags-parse (spec argv)
   "Read the list of arguments ARGV as SPEC says: the list (OPTIONS ARGUMENTS).
 SPEC is a list of (NAME KIND DOC): NAME is a symbol, and KIND is `flag' for
 --NAME or `value' for --NAME=VALUE and --NAME VALUE.  OPTIONS is an alist from
 the names given to t or to the value, in the order of SPEC; of one given twice
 the last stays.  ARGUMENTS are the others, in their order; after -- all are.
-An option that SPEC does not have, a flag with a value and a value that is not
-there are errors."
+An option that SPEC does not have signals `sinopia-flags-unknown', a flag with
+a value `sinopia-flags-no-value', a value that is not there
+`sinopia-flags-wants-value': each with the option, and each a
+`sinopia-flags-error'."
   (named-let next ((rest argv) (options nil) (arguments nil))
     (pcase rest
       ((or 'nil `("--" . ,_))
@@ -153,16 +163,17 @@ there are errors."
              (append (reverse arguments) (cdr rest))))
       (`(,(and argument (pred (string-prefix-p "--"))) . ,more)
        (pcase-let* ((equals (string-search "=" argument))
-                    (name (intern (substring argument 2 equals)))
+                    (option (substring argument 0 equals))
+                    (name (intern (substring option 2)))
                     (value (and equals (substring argument (1+ equals))))
                     (`(,_ ,kind . ,_) (assq name spec)))
          (cond ((and (eq kind 'flag) (not value)) (next more (cons (cons name t) options) arguments))
-               ((eq kind 'flag) (error "--%s takes no value" name))
+               ((eq kind 'flag) (signal 'sinopia-flags-no-value (list option)))
                ((and (eq kind 'value) value) (next more (cons (cons name value) options) arguments))
                ((and (eq kind 'value) more)
                 (next (cdr more) (cons (cons name (car more)) options) arguments))
-               ((eq kind 'value) (error "--%s wants a value" name))
-               (t (error "Unknown option %s" argument)))))
+               ((eq kind 'value) (signal 'sinopia-flags-wants-value (list option)))
+               (t (signal 'sinopia-flags-unknown (list option))))))
       (`(,argument . ,more) (next more options (cons argument arguments))))))
 
 (defun sinopia-flags-show (value)

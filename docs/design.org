@@ -120,11 +120,16 @@ sopra =sinopia-argv=:
 Spec  = List (nome, flag | value, doc)
 Value = (opzioni argomenti)        ; opzioni: alist nell'ordine della specifica
 
-sinopia-flags-parse : Spec × List String → Value (o errore)
+sinopia-flags-parse : Spec × List String → Value (o sinopia-flags-error)
 sinopia-flags-show  : Value → List String
 sinopia-flags-usage : Spec × [rientro] → String
 sinopia-flags-codec : nome × Spec → Codec Value
 #+end_example
+
+Ciò che non si legge è una condizione che porta l'opzione, non una
+frase: =sinopia-flags-unknown=, =sinopia-flags-no-value= (un flag con un
+valore), =sinopia-flags-wants-value=. Con =sinopia-try= è
+=(err (sinopia-flags-unknown "--c"))=, e si elimina con =pcase=.
 
 Confini: =--nome=valore= e =--nome valore= si leggono uguali, e si
 mostra il primo; di un'opzione data due volte resta l'ultima; dopo =--=
