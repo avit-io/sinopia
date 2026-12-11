@@ -184,6 +184,34 @@ piano alla sola lettura, e un cambiamento lo rifiuta.
 Nessuno dei due tocca =sinopia-effect-perform=: sono funzioni da un piano
 a un piano.
 
+* Comandi in fila
+
+Uno script che cambia qualcosa di rado lo fa con un comando solo. Li vuole
+in ordine, e se uno non riesce non vuole i successivi.
+=sinopia-effect-run-each= prende i comandi, che cosa fare del primo che
+fallisce, e il piano con cui proseguire se riescono tutti.
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (sinopia-effect-run-each
+  '(("git" "add" "nota.txt") ("git" "commit" "-m" "una nota") ("git" "push"))
+  (lambda (comando motivo)
+    (pcase motivo
+      (`(exit ,codice ,_ ,errore)
+       (list (sinopia-effect-say (format "%s: %d, %s" (string-join comando " ") codice errore))
+             (sinopia-effect-exit 1)))))
+  (list (sinopia-effect-out "spinto\n")))
+ '(:commands ((("git" "add" "nota.txt") . (ok ""))
+              (("git" "commit" "-m" "una nota") . (err (exit 1 "" "niente da registrare\n"))))))
+#+end_src
+
+#+RESULTS:
+: ("" "git commit -m una nota: 1, niente da registrare
+: " 1 nil)
+
+Il terzo comando non ha una risposta nel mondo finto, e non serve: non è
+mai stato eseguito.
+
 * Le opzioni
 
 Le opzioni di uno script si leggono da una specifica, che è un dato:
