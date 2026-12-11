@@ -163,46 +163,40 @@ piano alla sola lettura, e un cambiamento lo rifiuta.
 Nessuno dei due tocca =sinopia-effect-perform=: sono funzioni da un piano
 a un piano.
 
-* Più comandi, e le loro opzioni
+* Le opzioni
 
-Le opzioni si leggono da una specifica, che è un dato:
+Le opzioni di uno script si leggono da una specifica, che è un dato:
 
 #+begin_src emacs-lisp
-(sinopia-flags-parse '((tutti flag "anche i nascosti") (verso value "dove"))
-                     '("a" "--verso" "qui" "--tutti" "--" "--b"))
+(sinopia-flags-parse '((dry-run flag "dire invece di fare") (verso value "dove"))
+                     '("a" "--verso" "qui" "--dry-run" "--" "--b"))
 #+end_src
 
 #+RESULTS:
-: (((tutti . t) (verso . "qui")) ("a" "--b"))
+: (((dry-run . t) (verso . "qui")) ("a" "--b"))
 
-Uno script con più comandi è una tabella. =sinopia-script-commands= ne fa
-il piano: sceglie il comando dal primo argomento, legge le sue opzioni, e
-dà a tutti =--dry-run= e =help=. Un comando segnato =:reads= è tenuto
-alla lettura.
+Che cosa farne lo decide lo script. Il =--dry-run=, per esempio, è una
+riga sua: se l'opzione c'è, il piano passa da =sinopia-effect-dry=.
 
 #+begin_src emacs-lisp :results silent
-(defconst libro-comandi
-  (list (list "mostra" :doc "stampa il file" :reads t
-              :plan (lambda (_opzioni file _ingresso)
-                      (list (sinopia-effect-read
-                             (car file)
-                             (pcase-lambda (`(,_ ,testo)) (list (sinopia-effect-out testo)))))))
-        (list "copia" :doc "riscrive il file" :flags '((verso value "il nome della copia"))
-              :plan (lambda (opzioni file _ingresso)
-                      (list (sinopia-effect-read
-                             (car file)
+(defun libro-copia-piano (ingresso)
+  "Il piano: copia il primo argomento dove dice --verso."
+  (pcase-let* ((`(,opzioni (,file))
+                (sinopia-flags-parse '((dry-run flag "dire invece di fare") (verso value "dove"))
+                                     (sinopia-script-input-argv ingresso)))
+               (piano (list (sinopia-effect-read
+                             file
                              (pcase-lambda (`(,_ ,testo))
-                               (list (sinopia-effect-write (alist-get 'verso opzioni) testo)))))))))
+                               (list (sinopia-effect-write (alist-get 'verso opzioni) testo)))))))
+    (if (alist-get 'dry-run opzioni) (sinopia-effect-dry piano) piano)))
 #+end_src
 
 #+begin_src emacs-lisp
 (seq-map (lambda (argv)
-           (sinopia-effect-denote
-            (funcall (sinopia-script-commands "note" libro-comandi)
-                     (sinopia-script-input :argv argv))
-            '(:files (("a" . "ciao\n")))))
-         '(("copia" "a" "--verso=b")
-           ("copia" "a" "--verso=b" "--dry-run")))
+           (sinopia-effect-denote (libro-copia-piano (sinopia-script-input :argv argv))
+                                  '(:files (("a" . "ciao\n")))))
+         '(("a" "--verso=b")
+           ("a" "--verso=b" "--dry-run")))
 #+end_src
 
 #+RESULTS:
@@ -212,21 +206,12 @@ alla lettura.
 : " "" 0 (("a" . "ciao
 : "))))
 
-#+begin_src emacs-lisp :results output
-(princ (sinopia-script-usage "note" libro-comandi))
-#+end_src
-
-#+RESULTS:
-: "usage: note COMMAND [OPTION...] [--] [ARGUMENT...]
-:   mostra  stampa il file
-:   copia  riscrive il file
-:       --verso=VALUE  il nome della copia
-: with any command:
-:       --dry-run  say the first change instead of making it
-: "
-
 L'ingresso porta anche l'ambiente del processo, =sinopia-script-input-env=:
 un valore come gli argomenti, che il piano riceve e non va a cercare.
+
+Sinopia si ferma qui. Come uno script chiama i suoi comandi, che cosa
+scrive nel suo aiuto, quando chiede una conferma: sono scelte di chi
+scrive gli script, non del motore.
 
 * Lo script
 

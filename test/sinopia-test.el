@@ -168,6 +168,8 @@
                             '(("--c") ("--a=1") ("--b") ("--" "--c")))
                    '(err err err ok)))
     (should (equal (sinopia-flags-show '(((a . t) (b . "2")) ("x"))) '("--a" "--b=2" "--" "x")))
+    (should (equal (sinopia-flags-usage sinopia-test--flags "  ")
+                   "  --a  all of them\n  --b=VALUE  where to\n"))
     (should (equal (sinopia-codec-read (sinopia-flags-codec 'f sinopia-test--flags) "--b 'x y' z")
                    '(ok (((b . "x y")) ("z")))))))
 
@@ -410,54 +412,6 @@ Also in a narrowed buffer, and what is outside stays as it was."
                                             (lambda (read) (list (sinopia-effect-out (format "%S" read)))))))
                  '("(ok \"a\")" "" 0 nil))))
 
-(defconst sinopia-test--commands
-  (list (list "show" :doc "print the file" :reads t
-              :plan (lambda (_options files _input)
-                      (seq-map (lambda (file)
-                                 (sinopia-effect-read
-                                  file (pcase-lambda (`(,_ ,text)) (list (sinopia-effect-out text)))))
-                               files)))
-        (list "copy" :doc "write the file again" :flags '((to value "the name of the copy"))
-              :plan (lambda (options files input)
-                      (list (sinopia-effect-read
-                             (car files)
-                             (pcase-lambda (`(,_ ,text))
-                               (list (sinopia-effect-write
-                                      (or (alist-get 'to options)
-                                          (cdr (assoc "COPY" (sinopia-script-input-env input))))
-                                      text)))))))
-        (list "lie" :doc "says it reads" :reads t
-              :plan (lambda (&rest _) (list (sinopia-effect-write "a" "")))))
-  "The commands of the example.")
-
-(ert-deftest sinopia-script-commands-examples ()
-  (let* ((world '(:files (("a" . "A"))))
-         (run (lambda (&rest argv)
-                (sinopia-effect-denote
-                 (funcall (sinopia-script-commands "files" sinopia-test--commands)
-                          (sinopia-script-input :argv argv :env '(("COPY" . "c"))))
-                 world)))
-         (usage (sinopia-script-usage "files" sinopia-test--commands)))
-    (should (equal usage
-                   (concat "usage: files COMMAND [OPTION...] [--] [ARGUMENT...]\n"
-                           "  show  print the file\n"
-                           "  copy  write the file again\n"
-                           "      --to=VALUE  the name of the copy\n"
-                           "  lie  says it reads\n"
-                           "with any command:\n"
-                           "      --dry-run  say the first change instead of making it\n")))
-    (should (equal (funcall run "show" "a") '("A" "" 0 (("a" . "A")))))
-    (should (equal (funcall run "copy" "a" "--to" "b") '("" "" 0 (("a" . "A") ("b" . "A")))))
-    ;; The environment is in the input, a value like the arguments.
-    (should (equal (funcall run "copy" "a") '("" "" 0 (("a" . "A") ("c" . "A")))))
-    (should (equal (funcall run "copy" "--dry-run" "a") '("would write c\n" "" 0 (("a" . "A")))))
-    (should (equal (funcall run "lie") '("" "refused, this only reads: write a\n" 1 (("a" . "A")))))
-    (should (equal (funcall run "help") (list usage "" 0 '(("a" . "A")))))
-    (should (equal (seq-take (funcall run) 3) (list "" usage 2)))
-    (should (equal (seq-take (funcall run "move") 3) (list "" usage 2)))
-    (should (equal (seq-take (funcall run "copy" "--too") 3)
-                   (list "" (concat "files copy: Unknown option --too\n" usage) 2)))))
-
 (ert-deftest sinopia-effect-denote-examples ()
   (let ((show (lambda (read) (list (sinopia-effect-out (format "%S" read))))))
     (should (equal (sinopia-effect-denote nil) '("" "" 0 nil)))
@@ -585,14 +539,17 @@ SCRIPT is a file, or the text of one to make."
     (should (equal (reverse (car seen)) '((out "a") (say "b") (out "c"))))))
 
 (ert-deftest sinopia-giornata-gives-the-environment-and-runs-dry ()
+  "The script reads its own option, and makes its plan dry: one line of its own."
   (let ((process-environment (cons "SINOPIA_TEST=è qui" process-environment))
         (script (concat ";;; -*- lexical-binding: t -*-\n"
-                        "(sinopia-script-main (sinopia-script-commands \"x\" (list (list \"go\" :doc \"\""
-                        " :plan (lambda (_o _a input) (list (sinopia-effect-out (cdr (assoc \"SINOPIA_TEST\""
+                        "(sinopia-script-main (lambda (input)"
+                        " (funcall (if (assq 'dry-run (car (sinopia-flags-parse '((dry-run flag \"\"))"
+                        " (sinopia-script-input-argv input)))) #'sinopia-effect-dry #'identity)"
+                        " (list (sinopia-effect-out (cdr (assoc \"SINOPIA_TEST\""
                         " (sinopia-script-input-env input)))) (sinopia-effect-run (list \"false\") #'ignore)"
-                        " (sinopia-effect-exit 5)))))))\n")))
-    (should (equal (sinopia-test--giornata script "go") '(5 "è qui" "")))
-    (should (equal (sinopia-test--giornata script "go" "--dry-run") '(0 "è quiwould run false\n" "")))))
+                        " (sinopia-effect-exit 5)))))\n")))
+    (should (equal (sinopia-test--giornata script) '(5 "è qui" "")))
+    (should (equal (sinopia-test--giornata script "--dry-run") '(0 "è quiwould run false\n" "")))))
 
 (ert-deftest sinopia-giornata-makes-one-line-of-an-error ()
   (should (equal (sinopia-test--giornata ";;; -*- lexical-binding: t -*-\n(error \"boom\")\n")

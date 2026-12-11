@@ -178,7 +178,6 @@ sinopia-effect-perform : Plan × [emit] → (out err codice nil)      ; l'unica 
 sinopia-effect-instead : Plan × (Effect → Plan) → Plan   ; al primo cambiamento
 sinopia-effect-dry     : Plan → Plan                     ; lo dice, e finisce lì
 sinopia-effect-reading : Plan → Plan                     ; lo rifiuta, codice 1
-sinopia-script-commands: nome × List (comando . plist) → (Input → Plan)
 sinopia-script-main    : (Input → Plan) → effetto    ; esegue, stampa, esce col codice
 sinopia-script-run     : → effetto                   ; l'entrata di bin/giornata
 #+end_example
@@ -201,12 +200,11 @@ piano, senza toccare l'eliminatore. =sinopia-effect-dry= esegue letture e
 domande e al primo cambiamento lo dice; =sinopia-effect-reading= lo
 rifiuta. Il taglio entra anche nei piani con cui le letture proseguono.
 
-=sinopia-script-commands= fa di una tabella il piano di uno script con
-più comandi: il primo argomento sceglie, le opzioni si leggono con la
-specifica del comando, =help= le racconta tutte, ogni comando prende
-=--dry-run=, e un comando dichiarato =:reads= è tenuto alla lettura.
-Altro la tabella non sa: una conferma, un ambiente, un livello sono
-argomenti e logica dello script.
+Sinopia è il motore: non sa che cosa sia un comando di uno script, il
+suo messaggio d'uso o il suo =--dry-run=. Uno script legge le sue opzioni
+con =sinopia-flags-parse= e, se vuole, passa il suo piano a
+=sinopia-effect-dry=: è una riga sua. Come gli script di una casa si
+somigliano lo decide la casa, in una libreria sua sopra questa.
 
 Legge:
 

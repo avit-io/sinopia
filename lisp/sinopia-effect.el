@@ -222,52 +222,6 @@ Emacs leaves with the code of the plan."
                                         process-environment)))
            #'sinopia-script--print))))
 
-(defconst sinopia-script--dry '(dry-run flag "say the first change instead of making it")
-  "The option that every command of `sinopia-script-commands' has.")
-
-(defun sinopia-script-usage (program commands)
-  "How PROGRAM is used, a text: COMMANDS are those of `sinopia-script-commands'."
-  (concat (format "usage: %s COMMAND [OPTION...] [--] [ARGUMENT...]\n" program)
-          (mapconcat (pcase-lambda (`(,name . ,about))
-                       (concat (format "  %s  %s\n" name (plist-get about :doc))
-                               (sinopia-flags-usage (plist-get about :flags) "      ")))
-                     commands)
-          "with any command:\n"
-          (sinopia-flags-usage (list sinopia-script--dry) "      ")))
-
-(defun sinopia-script-commands (program commands)
-  "The plan of a script with several commands, for `sinopia-script-main'.
-COMMANDS is a list of (NAME . ABOUT): NAME is the first argument, a string, and
-ABOUT a plist.  :doc says the command in a line; :flags are its options, for
-`sinopia-flags-parse'; :plan takes the options, the other arguments and the
-input and gives the plan; :reads, if not nil, holds the plan to reading.  Every
-command takes --dry-run, and help tells them all.  A command that is not there
-or an option read wrongly leave with 2."
-  (lambda (input)
-    (pcase-let* ((usage (sinopia-script-usage program commands))
-                 (`(,name . ,arguments) (sinopia-script-input-argv input))
-                 (command (assoc name commands))
-                 (about (cdr command)))
-      (cond ((member name '("help" "--help")) (list (sinopia-effect-out usage)))
-            ((not command) (list (sinopia-effect-say usage) (sinopia-effect-exit 2)))
-            (t
-             (pcase (sinopia-try
-                     (lambda ()
-                       (sinopia-flags-parse (cons sinopia-script--dry (plist-get about :flags))
-                                            arguments)))
-               (`(ok (,options ,others))
-                (funcall (if (assq 'dry-run options) #'sinopia-effect-dry #'identity)
-                         (funcall (if (plist-get about :reads) #'sinopia-effect-reading #'identity)
-                                  (funcall (plist-get about :plan)
-                                           (seq-remove (lambda (option) (eq (car option) 'dry-run))
-                                                       options)
-                                           others input))))
-               (`(err ,why)
-                (list (sinopia-effect-say (format "%s %s: %s\n" program name
-                                                  (error-message-string why)))
-                      (sinopia-effect-say usage)
-                      (sinopia-effect-exit 2)))))))))
-
 (defun sinopia-script--lexical-p (file)
   "Whether FILE says lexical-binding: t in its first two lines."
   (with-temp-buffer
