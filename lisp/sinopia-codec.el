@@ -119,7 +119,24 @@ not read.")
    :gen (sinopia-gen-list (sinopia-gen-string "ab '\"\\\n$è")))
   "A command line: the string for the shell, and the list of its arguments.")
 
-(defconst sinopia-codecs (list sinopia-key sinopia-path sinopia-argv)
+;;;; Lines: "a\nb\n" and the list of its lines
+
+(defconst sinopia-lines
+  (sinopia-codec
+   :name 'sinopia-lines
+   ;; `split-string' and `string-join' are not inverse on the last newline: "a\n" would be
+   ;; read as two lines.  Here every line ends, and a text whose last one does not is not read.
+   :parse (lambda (string)
+            (cond ((string-empty-p string) nil)
+                  ((string-suffix-p "\n" string) (split-string (substring string 0 -1) "\n"))
+                  (t (signal 'wrong-type-argument (list 'sinopia-lines string)))))
+   :render (lambda (lines) (mapconcat (lambda (line) (concat line "\n")) lines))
+   :gen (sinopia-gen-list (sinopia-gen-string "ab \tè")))
+  "A text: the string, and the list of its lines.
+Every line ends with a newline, the last one too: the empty string is no lines,
+and a text that does not end with a newline is not read.")
+
+(defconst sinopia-codecs (list sinopia-key sinopia-path sinopia-argv sinopia-lines)
   "The codecs that Sinopia gives.")
 
 (provide 'sinopia-codec)
