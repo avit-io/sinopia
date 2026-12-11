@@ -15,8 +15,11 @@
 ;;
 ;; An effect that reads (`read', `ask', `run') carries a function: from the result of the
 ;; reading to the plan that goes on.  A command is the list of its arguments, never a string
-;; for a shell.  One that exits with a code that is not zero gives (err (exit CODE OUTPUT ERROR)).  It is asked (`ask') if it only reads, and run (`run') if it may change
-;; something: nobody can check that, so it is said, once, where the command is written.
+;; for a shell.  One that exits with a code that is not zero gives (err (exit CODE OUTPUT
+;; ERROR)).  It is asked (`ask') if it only reads, and run (`run') if it may change something:
+;; nobody can check that, so it is said, once, where the command is written.  A command run
+;; live (`live') prints as the script: what it prints is seen as it comes, and it means what
+;; running it and then printing its output means.
 ;;
 ;; Since what changes the world is known by its constructor, a plan can be made into one that
 ;; changes nothing: `sinopia-effect-dry' says the first change instead of making it, and
@@ -46,17 +49,27 @@
   (read path k)                         ; K takes (ok TEXT) or (err REASON) and gives a plan
   (ask argv k)                          ; a command that only reads; K as for `run'
   (run argv k)                          ; K takes (ok OUTPUT) or (err REASON) and gives a plan
+  (live argv k)                         ; as `run', and what the command prints the plan prints
   (exit code))
 
 ;;;; The one eliminator, on a world given by three functions
+
+(defun sinopia-effect--printed (result)
+  "What a command that gave RESULT printed: the pair (OUTPUT . ERROR).
+One that could not be started printed nothing."
+  (pcase result
+    (`(ok ,output) (cons output ""))
+    (`(err (exit ,_ ,output ,error)) (cons output error))
+    (_ '("" . ""))))
 
 (defun sinopia-effect--fold (plan state read write run emit)
   "Go through PLAN from STATE and give the list (OUT ERR CODE STATE).
 The world is three functions: READ takes the state and a path and gives a
 result; WRITE takes the state, a path and a text and gives the new state; RUN
-takes the state and a list of arguments and gives a result.  EMIT is called
-with `out' or `say' and the text, as each is printed.  The plan that a reading
-goes on with comes before the rest; `exit' leaves the rest undone."
+takes the state and a list of arguments and gives a result; for a command that
+is live it takes EMIT too, and what the command prints is its to emit.  EMIT is
+called with `out' or `say' and the text, as each is printed.  The plan that a
+reading goes on with comes before the rest; `exit' leaves the rest undone."
   (named-let next ((plan plan) (out "") (err "") (state state))
     (pcase plan
       ('nil (list out err 0 state))
@@ -76,6 +89,11 @@ goes on with comes before the rest; `exit' leaves the rest undone."
        (next (append (funcall k (funcall run state argv)) rest) out err state))
       (`((run ,argv ,k) . ,rest)
        (next (append (funcall k (funcall run state argv)) rest) out err state))
+      (`((live ,argv ,k) . ,rest)
+       (let* ((result (funcall run state argv emit))
+              (printed (sinopia-effect--printed result)))
+         (next (append (funcall k result) rest)
+               (concat out (car printed)) (concat err (cdr printed)) state)))
       (`((exit ,code) . ,_) (list out err code state))
       (_ (signal 'wrong-type-argument (list 'sinopia-effect (car-safe plan)))))))
 
@@ -84,7 +102,9 @@ goes on with comes before the rest; `exit' leaves the rest undone."
 WORLD is a plist: :files is an alist from paths to texts, and :commands an alist
 from lists of arguments to the results they give.  FILES is the alist of the
 files afterwards, sorted by path.  A file that is not there reads as
-\(err (file-missing PATH)), a command with no answer as (err (no-answer ARGV))."
+\(err (file-missing PATH)), a command with no answer as (err (no-answer ARGV)).
+A live command means its answer, and that what the answer says it printed is in
+OUT and ERR."
   (let ((commands (plist-get world :commands)))
     (sinopia-effect--fold
      plan
@@ -96,7 +116,7 @@ files afterwards, sorted by path.  A file that is not there reads as
        (seq-sort-by #'car #'string<
                     (cons (cons path text)
                           (seq-remove (lambda (file) (equal (car file) path)) files))))
-     (lambda (_files argv)
+     (lambda (_files argv &optional _emit)
        (let ((command (assoc argv commands)))
          (if command (cdr command) (sinopia-err (list 'no-answer argv)))))
      #'ignore)))
@@ -104,7 +124,7 @@ files afterwards, sorted by path.  A file that is not there reads as
 ;;;; Plans that change nothing
 
 (defun sinopia-effect-instead (plan instead)
-  "PLAN up to its first effect that changes the world: a `write' or a `run'.
+  "PLAN up to its first effect that changes the world: `write', `run', `live'.
 INSTEAD takes that effect and gives the plan that takes its place.  The plans
 that the readings go on with are cut in the same way, each at its own first
 change: for nothing to follow at all, the plan of INSTEAD ends with `exit'."
@@ -113,7 +133,7 @@ change: for nothing to follow at all, the plan of INSTEAD ends with `exit'."
     (let* ((effect (car rest))
            (tag (car-safe effect)))
       (cond ((null rest) (reverse done))
-            ((memq tag '(write run)) (append (reverse done) (funcall instead effect)))
+            ((memq tag '(write run live)) (append (reverse done) (funcall instead effect)))
             ((memq tag '(read ask))
              (pcase-let ((`(,_ ,what ,k) effect))
                (next (cdr rest)
@@ -124,10 +144,10 @@ change: for nothing to follow at all, the plan of INSTEAD ends with `exit'."
             (t (next (cdr rest) (cons effect done)))))))
 
 (defun sinopia-effect--words (effect)
-  "EFFECT, a `write' or a `run', in a few words."
+  "EFFECT, a `write', a `run' or a `live', in a few words."
   (pcase-exhaustive effect
     (`(write ,path ,_) (format "write %s" path))
-    (`(run ,argv ,_) (format "run %s" (sinopia-codec-show sinopia-argv argv)))))
+    (`(,(or 'run 'live) ,argv ,_) (format "run %s" (sinopia-codec-show sinopia-argv argv)))))
 
 (defun sinopia-effect-dry (plan)
   "PLAN, but its first change is printed instead of made, and it ends there.
@@ -169,12 +189,52 @@ the commands print is not kept."
       (sinopia-ok (with-temp-buffer (insert-file-contents path) (buffer-string)))
     (sinopia-err (list 'file-missing path))))
 
-(defun sinopia-effect--run-process (_state argv)
+(defun sinopia-effect--run-live (argv emit)
+  "Run the command ARGV; what it prints is given to EMIT as it comes.
+EMIT takes `out' or `say' and the text.  The result is as that of
+`sinopia-effect--run-process'."
+  (let ((errors (generate-new-buffer " sinopia-effect-errors" t)))
+    (unwind-protect
+        (with-temp-buffer
+          (let ((keep (lambda (channel)
+                        (lambda (process text)
+                          (with-current-buffer (process-buffer process) (insert text))
+                          (funcall emit channel text)))))
+            (pcase (sinopia-try
+                    (lambda ()
+                      (let ((pipe (make-pipe-process
+                                   :name "sinopia-effect-errors" :buffer errors :noquery t
+                                   :coding 'utf-8-unix :filter (funcall keep 'say)
+                                   :sentinel #'ignore)))
+                        (list (make-process
+                               :name (car argv) :command argv :buffer (current-buffer)
+                               :connection-type 'pipe :noquery t :coding 'utf-8-unix
+                               :stderr pipe :filter (funcall keep 'out) :sentinel #'ignore)
+                              pipe))))
+              (`(ok (,process ,pipe))
+               (process-send-eof process) ; no input, as with `call-process'
+               (while (process-live-p process) (accept-process-output process 1))
+               (while (accept-process-output process 0))
+               (while (accept-process-output pipe))
+               (if (equal (process-exit-status process) 0)
+                   (sinopia-ok (buffer-string))
+                 (sinopia-err (list 'exit (process-exit-status process) (buffer-string)
+                                    (with-current-buffer errors (buffer-string))))))
+              (failed failed))))
+      (when (get-buffer-process errors) (delete-process (get-buffer-process errors)))
+      (kill-buffer errors))))
+
+(defun sinopia-effect--run-process (_state argv &optional emit)
   "Run the command ARGV, a list of strings, with no shell and no input.
 The result is (ok OUTPUT) if it exits with zero, (err (exit CODE OUTPUT ERROR))
 if it does not, and (err CONDITION) if it could not be started.  What it printed
 is kept either way: a code that is not zero is not always a failure, and then
-the answer is in OUTPUT."
+the answer is in OUTPUT.  With EMIT the command is live: what it prints is
+given to EMIT as it comes, with `out' or `say' before it."
+  (if emit (sinopia-effect--run-live argv emit) (sinopia-effect--run-whole argv)))
+
+(defun sinopia-effect--run-whole (argv)
+  "Run the command ARGV and give its result when it has finished."
   (let ((errors (make-temp-file "sinopia-effect")))
     (unwind-protect
         (with-temp-buffer
@@ -220,7 +280,11 @@ the environment of the process: an alist from the names to the values."
 (defun sinopia-script--print (channel text)
   "Print TEXT on the standard output, or on the standard error if CHANNEL is `say'."
   (let ((coding-system-for-write 'utf-8-unix))
-    (princ text (and (eq channel 'say) #'external-debugging-output))))
+    (if (eq channel 'say)
+        (princ text #'external-debugging-output)
+      ;; Not `princ': into a pipe it would wait for the buffer to fill, and what a long
+      ;; command prints would be seen when it ends.
+      (send-string-to-terminal (encode-coding-string text 'utf-8-unix)))))
 
 (defun sinopia-script--leave (code err)
   "Print ERR on the standard error and leave Emacs with CODE."
