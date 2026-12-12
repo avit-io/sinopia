@@ -196,6 +196,11 @@ prosegue va prima del resto; =exit= lascia il resto non fatto.
 =perform= consegna a =emit= ciò che si stampa, man mano: uno script lo
 stampa subito, e un errore a metà non si porta via ciò che era già uscito.
 
+Lo standard input è un file con un percorso, =sinopia-effect-stdin=: lo
+legge, con =read=, lo script che lo chiede, fino in fondo. Chi non lo
+chiede lo lascia dov'è. Nel significato è un file come gli altri, in
+=:files=.
+
 Un comando è la lista dei suoi argomenti: non passa mai per una shell.
 Dà =(ok uscita)=, o =(err (exit codice uscita errore))=: ciò che ha
 stampato resta, perché un codice diverso da zero non è sempre un
@@ -296,7 +301,7 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
 
 * Dopo
 
-- Per gli script, quando uno li chiede: stdin dichiarato, pipeline. La
+- Per gli script, quando uno li chiede: pipeline fra processi. La
   cartella di un comando e il suo ambiente si danno già con =env=, che è
   un comando: =env -C cartella NOME=valore comando=.
 - =good-parts.el= in un posto solo, per Sinopia, Intonaco e gli script.
