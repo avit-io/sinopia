@@ -701,7 +701,16 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
     (should (equal (sinopia-effect-denote (sinopia-effect-dry plan))
                    '("would run docker login --password-stdin < (secret registry)\n" "" 0 nil)))
     ;; Its meaning is that of the command fed with it.
-    (should (equal (car (sinopia-effect-denote plan (list :commands (list (cons login '(ok "")))))) "in"))
+    (should (equal (car (sinopia-effect-denote
+                         plan (list :commands
+                                    '(((input "TOKEN" ("docker" "login" "--password-stdin")) . (ok ""))))))
+                   "in"))
+    ;; Fed with another text, it is another command, which has no answer.
+    (should (equal (car (sinopia-effect-denote
+                         (list (sinopia-effect-ask login (lambda (result) (list (sinopia-effect-out (symbol-name (car result)))))))
+                         (list :commands
+                                    '(((input "OTHER" ("docker" "login" "--password-stdin")) . (ok ""))))))
+                   "err"))
     ;; Read back, it is a name and no more.
     (should-not (sinopia-secret-p (car (read-from-string (format "%S" secret)))))
     (should-error (sinopia-effect-input "TOKEN" '("docker" "login")))))

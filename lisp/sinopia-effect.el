@@ -149,7 +149,8 @@ reading goes on with comes before the rest; `exit' leaves the rest undone."
 (defun sinopia-effect-denote (plan &optional world)
   "What PLAN means in WORLD: the list (OUT ERR CODE FILES).  Nothing is touched.
 WORLD is a plist: :files is an alist from paths to texts, and :commands an alist
-from lists of arguments to the results they give.  FILES is the alist of the
+from lists of arguments to the results they give; a command fed with a secret is
+(input TEXT ARGV), with the text of the secret.  FILES is the alist of the
 files afterwards, sorted by path.  A file that is not there reads as
 \(err (file-missing PATH)), a command with no answer as (err (no-answer ARGV)).
 A live command means its answer, and that what the answer says it printed is in
@@ -165,9 +166,13 @@ OUT and ERR."
        (seq-sort-by #'car #'string<
                     (cons (cons path text)
                           (seq-remove (lambda (file) (equal (car file) path)) files))))
-     (lambda (_files argv &optional _emit)
-       (let ((command (assoc argv commands)))
-         (if command (cdr command) (sinopia-err (list 'no-answer argv)))))
+     (lambda (_files command &optional _emit)
+       ;; A command fed with a secret means what it does with the text: the world says it so.
+       (let* ((key (pcase command
+                     (`(input ,secret ,argv) (list 'input (sinopia-secret-text secret) argv))
+                     (_ command)))
+              (answer (assoc key commands)))
+         (if answer (cdr answer) (sinopia-err (list 'no-answer (sinopia-effect--argv command))))))
      #'ignore)))
 
 ;;;; Plans that change nothing
