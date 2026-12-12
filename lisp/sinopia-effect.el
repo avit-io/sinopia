@@ -22,8 +22,9 @@
 ;; running it and then printing its output means.
 ;;
 ;; Since what changes the world is known by its constructor, a plan can be made into one that
-;; changes nothing: `sinopia-effect-dry' says the first change instead of making it, and
-;; `sinopia-effect-reading' refuses it.  Both are functions from a plan to a plan.
+;; changes nothing: `sinopia-effect-dry' says the first change instead of making it,
+;; `sinopia-effect-reading' refuses it, and `sinopia-effect-predict' takes every change as
+;; made, to say what the plan would print.  All are functions from a plan to a plan.
 ;;
 ;; The standard input is read as a file, at the path `sinopia-effect-stdin', and only by the
 ;; script that asks for it.
@@ -167,6 +168,40 @@ What it reads and asks, it does: that is how it knows what it would change."
           (list (sinopia-effect-say (format "refused, this only reads: %s\n"
                                             (sinopia-effect--words effect)))
                 (sinopia-effect-exit 1)))))
+
+;;;; A plan read as its prediction
+
+(defconst sinopia-effect--predicted "\0predicted\0"
+  "What a change answers in `sinopia-effect-predict': a text no command prints.")
+
+(defun sinopia-effect-predict (plan)
+  "PLAN read as its prediction: its changes are taken as made, and not made.
+What it reads and asks, it does.  A `write' is left out; after a `run' or a
+`live' the plan goes on as if the command had succeeded.  So what the plan
+prints is what it would print, if what follows a change depends on whether it
+succeeded and not on what it printed.  A plan that prints what a change
+printed is not predictable: that is said, and it leaves with 1."
+  ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--fold'.
+  (named-let next ((rest plan) (done nil))
+    (let* ((effect (car rest))
+           (tag (car-safe effect)))
+      (cond ((null rest) (reverse done))
+            ((eq tag 'write) (next (cdr rest) done))
+            ((memq tag '(run live))
+             (next (append (funcall (nth 2 effect) (sinopia-ok sinopia-effect--predicted))
+                           (cdr rest))
+                   done))
+            ((memq tag '(read ask))
+             (pcase-let ((`(,_ ,what ,k) effect))
+               (next (cdr rest)
+                     (cons (list tag what
+                                 (lambda (result) (sinopia-effect-predict (funcall k result))))
+                           done))))
+            ((and (memq tag '(out say)) (string-search sinopia-effect--predicted (cadr effect)))
+             (append (reverse done)
+                     (list (sinopia-effect-say "not predictable: it prints what a change printed\n")
+                           (sinopia-effect-exit 1))))
+            (t (next (cdr rest) (cons effect done)))))))
 
 ;;;; Commands in a row
 

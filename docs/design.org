@@ -26,10 +26,11 @@ delle leggi e le tabelle del libro.
 
 * I pezzi
 
-Cinque file in =lisp/=. =sinopia-law= non dipende da nessuno;
+Sei file in =lisp/=. =sinopia-law= non dipende da nessuno;
 =sinopia-sum= da lui; =sinopia-codec= e =sinopia-edit= dai primi due
 (per =Result=) e non l'uno dall'altro; =sinopia-effect= anche da
-=sinopia-codec=, per le opzioni e per mostrare un comando. Solo funzioni, tranne una macro.
+=sinopia-codec=, per le opzioni e per mostrare un comando; =sinopia-steps=
+da =sinopia-effect=. Solo funzioni, tranne due macro.
 
 ** =sinopia-law=: le leggi come valori
 
@@ -184,6 +185,7 @@ sinopia-effect-perform : Plan × [emit] → (out err codice nil)      ; l'unica 
 sinopia-effect-instead : Plan × (Effect → Plan) → Plan   ; al primo cambiamento
 sinopia-effect-dry     : Plan → Plan                     ; lo dice, e finisce lì
 sinopia-effect-reading : Plan → Plan                     ; lo rifiuta, codice 1
+sinopia-effect-predict : Plan → Plan                     ; lo dà per fatto, senza farlo
 sinopia-effect-run-each : List Argv × (Argv × Motivo → Plan) × Plan → Plan   ; in fila
 sinopia-script-main    : (Input → Plan) → effetto    ; esegue, stampa, esce col codice
 sinopia-script-run     : → effetto                   ; l'entrata di bin/giornata
@@ -222,6 +224,13 @@ piano, senza toccare l'eliminatore. =sinopia-effect-dry= esegue letture e
 domande e al primo cambiamento lo dice; =sinopia-effect-reading= lo
 rifiuta. Il taglio entra anche nei piani con cui le letture proseguono.
 
+=sinopia-effect-predict= legge un piano come la sua previsione: letture e
+domande le fa, un =write= lo salta, dopo un =run= o un =live= prosegue
+come se il comando fosse riuscito. Ciò che il piano stampa allora è ciò
+che stamperebbe, se ciò che segue un cambiamento dipende dal suo esito e
+non da ciò che ha stampato. Un piano che stampa ciò che un cambiamento
+ha stampato non è prevedibile: lo dice, ed esce con 1.
+
 Più comandi in fila sono =sinopia-effect-run-each=: li esegue in ordine
 e poi prosegue; al primo che non riesce non ne esegue altri, e prosegue
 con ciò che gli si è detto di fare di quel comando e del motivo. Che cosa
@@ -237,8 +246,9 @@ Legge:
 
 - fedeltà: =perform= in una cartella vuota dà ciò che =denote= dà su
   nessun file: stessa uscita, stesso codice, stessi file
-- a secco: un piano reso =dry= o =reading= lascia i file com'erano; =dry=
-  stampa ciò che il piano stampava prima, e dice un cambiamento solo
+- a secco: un piano reso =dry=, =reading= o =predict= lascia i file
+  com'erano; =dry= stampa ciò che il piano stampava prima, e dice un
+  cambiamento solo
 
 L'entrata è un lanciatore, =giornata=: =emacs -Q --batch … -f
 sinopia-script-run -- script argomenti=. Dopo =--= Emacs non prende
@@ -253,6 +263,37 @@ sue librerie nel =load-path=. Prende i
 =pkgs= di chi lo chiama, quindi è del sistema di chi lo chiama.
 =lib.emacs pkgs= è l'Emacs che ha Sinopia: quello che esegue lo script, e
 quello con cui se ne eseguono le prove.
+
+** =sinopia-steps=: piani che danno un valore
+
+Un piano dice che cosa si fa. I /passi/ dicono che cosa si fa e danno un
+valore a ciò che segue: sono una funzione da ciò che segue (dal valore a
+un piano) a un piano. Finché non si dice che cosa segue non si costruisce
+niente, e niente si fa finché non si fa il piano.
+
+#+begin_example
+Steps a = (a → Plan) → Plan
+
+sinopia-steps-done   : a → Steps a                          ; dà il valore, non fa niente
+sinopia-steps-fail   : testo × [codice] → Steps a           ; lo dice ed esce
+sinopia-steps-use    : Steps a × (a → Steps b) → Steps b    ; poi
+sinopia-steps-effect : costruttore × argomenti → Steps Result ; un effetto che legge
+sinopia-steps-of     : Plan → Steps nil
+sinopia-steps-plan   : Steps a → Plan                       ; senza niente dopo
+sinopia-steps        : (use nome passi)… ultimi → Steps     ; un passo per riga
+#+end_example
+
+=sinopia-steps= scrive i passi uno per riga, come =use= di Gleam: ogni
+riga tranne l'ultima è =(use nome passi)=, e =nome= è il valore di quei
+passi per le righe che seguono; =_= per nessuno. L'ultima chiude: =(done
+valore)=, =(fail testo)=, o la chiamata di una funzione che dà passi. Il
+resto è Lisp: un =if= o un =cond= i cui rami sono passi è un passo.
+Nessuna riga si costruisce prima che si chieda il piano, e ognuna solo
+quando la precedente ha dato il suo valore.
+
+Leggi: quelle di una monade. =done= e poi =use= è la funzione applicata
+al valore; =use= e poi =done= sono i passi stessi; due =use= si
+annidano in un verso o nell'altro.
 
 * Tre casi, dall'inizio alla fine
 

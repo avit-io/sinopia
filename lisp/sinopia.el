@@ -6,13 +6,14 @@
 ;; URL: https://github.com/avit-io/sinopia
 
 ;;; Commentary:
-;; The door of the package: it requires the five parts, so that (require 'sinopia) is enough.
+;; The door of the package: it requires the six parts, so that (require 'sinopia) is enough.
 ;;
 ;; - `sinopia-law': laws as values, checked on generated cases
 ;; - `sinopia-sum': the cards of the great sum, how one enters and how one leaves
 ;; - `sinopia-codec': in place of strings that mean something
 ;; - `sinopia-edit': the effect as a value, and the one place where it happens
 ;; - `sinopia-effect': a script is a plan, and one place does it
+;; - `sinopia-steps': plans that give a value, a step a line
 
 ;;; Code:
 
@@ -21,6 +22,7 @@
 (require 'sinopia-codec)
 (require 'sinopia-edit)
 (require 'sinopia-effect)
+(require 'sinopia-steps)
 
 (provide 'sinopia)
 ;;; sinopia.el ends here
