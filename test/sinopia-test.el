@@ -675,16 +675,16 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
          (echo (list (sinopia-effect-run '("push") (pcase-lambda (`(ok ,out)) (list (sinopia-effect-out out))))))
          (world '(:commands ((("version") . (ok "1.0"))
                              (("docker" "build" "shop:1.0") . (ok "step 1\n"))))))
-    ;; What it gives is what it would give, and nothing is built.
+    ;; What it gives is what it would give, after what it would do; nothing is built.
     (should (equal (sinopia-effect-denote (sinopia-effect-predict build) world)
-                   '("shop:1.0" "" 0 nil)))
+                   '("would run docker build shop\\:1.0\nshop:1.0" "" 0 nil)))
     (should (equal (car (sinopia-effect-denote build world)) "step 1\nshop:1.0"))
     (should (equal (sinopia-effect-denote (sinopia-effect-predict echo))
-                   '("" "not predictable: it prints what a change printed\n" 1 nil)))
-    ;; A write is left out, and what follows it goes on.
+                   '("would run push\n" "not predictable: it prints what a change printed\n" 1 nil)))
+    ;; A write is said and not made, and what follows it goes on.
     (should (equal (sinopia-effect-denote
                     (sinopia-effect-predict (list (sinopia-effect-write "a" "x") (sinopia-effect-out "on"))))
-                   '("on" "" 0 nil)))))
+                   '("would write a\non" "" 0 nil)))))
 
 ;;;; Steps
 

@@ -176,8 +176,9 @@ What it reads and asks, it does: that is how it knows what it would change."
 
 (defun sinopia-effect-predict (plan)
   "PLAN read as its prediction: its changes are taken as made, and not made.
-What it reads and asks, it does.  A `write' is left out; after a `run' or a
-`live' the plan goes on as if the command had succeeded.  So what the plan
+What it reads and asks, it does.  Each change is said, as `sinopia-effect-dry'
+says it, and not made: after a `write' the plan goes on, after a `run' or a
+`live' it goes on as if the command had succeeded.  So what the plan
 prints is what it would print, if what follows a change depends on whether it
 succeeded and not on what it printed.  A plan that prints what a change
 printed is not predictable: that is said, and it leaves with 1."
@@ -186,11 +187,12 @@ printed is not predictable: that is said, and it leaves with 1."
     (let* ((effect (car rest))
            (tag (car-safe effect)))
       (cond ((null rest) (reverse done))
-            ((eq tag 'write) (next (cdr rest) done))
-            ((memq tag '(run live))
-             (next (append (funcall (nth 2 effect) (sinopia-ok sinopia-effect--predicted))
+            ((memq tag '(write run live))
+             (next (append (and (not (eq tag 'write))
+                                (funcall (nth 2 effect) (sinopia-ok sinopia-effect--predicted)))
                            (cdr rest))
-                   done))
+                   (cons (sinopia-effect-out (format "would %s\n" (sinopia-effect--words effect)))
+                         done)))
             ((memq tag '(read ask))
              (pcase-let ((`(,_ ,what ,k) effect))
                (next (cdr rest)
