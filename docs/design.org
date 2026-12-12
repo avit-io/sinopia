@@ -225,8 +225,9 @@ domande e al primo cambiamento lo dice; =sinopia-effect-reading= lo
 rifiuta. Il taglio entra anche nei piani con cui le letture proseguono.
 
 =sinopia-effect-predict= legge un piano come la sua previsione: letture e
-domande le fa, un =write= lo salta, dopo un =run= o un =live= prosegue
-come se il comando fosse riuscito. Ciò che il piano stampa allora è ciò
+domande le fa; ogni cambiamento lo dice, come =dry=, e non lo fa: dopo
+un =write= prosegue, dopo un =run= o un =live= prosegue come se il
+comando fosse riuscito. Ciò che il piano stampa allora è ciò
 che stamperebbe, se ciò che segue un cambiamento dipende dal suo esito e
 non da ciò che ha stampato. Un piano che stampa ciò che un cambiamento
 ha stampato non è prevedibile: lo dice, ed esce con 1.
