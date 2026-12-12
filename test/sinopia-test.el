@@ -686,6 +686,37 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
                     (sinopia-effect-predict (list (sinopia-effect-write "a" "x") (sinopia-effect-out "on"))))
                    '("would write a\non" "" 0 nil)))))
 
+;;;; Secrets
+
+(ert-deftest sinopia-secret-is-printed-as-its-name ()
+  (let* ((secret (sinopia-secret "registry" "TOKEN"))
+         (login (sinopia-effect-input secret '("docker" "login" "--password-stdin")))
+         (plan (list (sinopia-effect-run login (lambda (_) (list (sinopia-effect-out "in")))))))
+    (should (equal (sinopia-secret-text secret) "TOKEN"))
+    ;; Printed, however it is printed, it is its name.
+    (should (equal (format "%S" secret) "(secret registry)"))
+    (should (equal (format "%s" (list login)) "((input (secret registry) (docker login --password-stdin)))"))
+    (should-not (string-search "TOKEN" (prin1-to-string plan)))
+    ;; Dry, the command is said with what it is fed with, by name.
+    (should (equal (sinopia-effect-denote (sinopia-effect-dry plan))
+                   '("would run docker login --password-stdin < (secret registry)\n" "" 0 nil)))
+    ;; Its meaning is that of the command fed with it.
+    (should (equal (car (sinopia-effect-denote plan (list :commands (list (cons login '(ok "")))))) "in"))
+    ;; Read back, it is a name and no more.
+    (should-not (sinopia-secret-p (car (read-from-string (format "%S" secret)))))
+    (should-error (sinopia-effect-input "TOKEN" '("docker" "login")))))
+
+(ert-deftest sinopia-secret-goes-to-the-command-by-its-input ()
+  (let ((secret (sinopia-secret "s" "TOKEN")))
+    (should (equal (sinopia-effect-perform
+                    (list (sinopia-effect-ask (sinopia-effect-input secret '("cat"))
+                                              (lambda (read) (list (sinopia-effect-out (format "%S" read)))))))
+                   '("(ok \"TOKEN\")" "" 0 nil)))
+    ;; Live, it is fed as well, and what the command prints is printed.
+    (should (equal (sinopia-effect-perform
+                    (list (sinopia-effect-live (sinopia-effect-input secret '("wc" "-c")) #'ignore)))
+                   '("5\n" "" 0 nil)))))
+
 ;;;; Steps
 
 (defun sinopia-test--said (steps)

@@ -52,9 +52,54 @@
   (write path text)
   (read path k)                         ; K takes (ok TEXT) or (err REASON) and gives a plan
   (ask argv k)                          ; a command that only reads; K as for `run'
+                                        ; ARGV, in all three, may be (input SECRET ARGV)
   (run argv k)                          ; K takes (ok OUTPUT) or (err REASON) and gives a plan
   (live argv k)                         ; as `run', and what the command prints the plan prints
   (exit code))
+
+;;;; Secrets, and commands fed with one
+
+;; A secret is a text that is never printed: (secret NAME), whose NAME is a symbol that no one
+;; else has and whose value is the text.  Printed, by `format', `prin1' or anything else, it is
+;; (secret NAME): Lisp does not print the value of a symbol.  So a plan, a trace, an error
+;; that carries one shows its name, and not because a filter caught it.  Read back, it is a
+;; symbol like any other, with no text: what is read from a printed secret is not a secret.
+;;
+;; A secret goes to a command on its standard input, never among its arguments, where the
+;; list of processes, a trace and a dry run would show it: (input SECRET ARGV) is the command
+;; ARGV fed with SECRET.  It lives in memory and in the pipe, and not on disk.
+
+(defun sinopia-secret (name text)
+  "A secret: TEXT, printed as (secret NAME) wherever it is printed."
+  (let ((symbol (make-symbol name)))
+    (set symbol text)
+    (list 'secret symbol)))
+
+(defun sinopia-secret-p (value)
+  "Whether VALUE is a secret that holds its text: see `sinopia-secret'."
+  (pcase value
+    (`(secret ,(and symbol (pred symbolp)))
+     (and (not (eq symbol (intern-soft (symbol-name symbol)))) (boundp symbol)))))
+
+(defun sinopia-secret-text (secret)
+  "The text of SECRET."
+  (unless (sinopia-secret-p secret) (signal 'wrong-type-argument (list 'sinopia-secret-p secret)))
+  (symbol-value (cadr secret)))
+
+(defun sinopia-effect-input (secret argv)
+  "The command ARGV with SECRET on its standard input: a command, as ARGV is."
+  (unless (sinopia-secret-p secret) (signal 'wrong-type-argument (list 'sinopia-secret-p secret)))
+  (list 'input secret argv))
+
+(defun sinopia-effect--argv (command)
+  "The arguments of COMMAND, a list of them or (input SECRET ARGV)."
+  (pcase command (`(input ,_ ,argv) argv) (_ command)))
+
+(defun sinopia-effect--show (command)
+  "COMMAND as a line: its arguments, and what it is fed with, by its name."
+  (pcase command
+    (`(input ,secret ,argv) (format "%s < %S" (sinopia-codec-show sinopia-argv argv) secret))
+    (_ (sinopia-codec-show sinopia-argv command))))
 
 ;;;; The one eliminator, on a world given by three functions
 
@@ -151,7 +196,7 @@ change: for nothing to follow at all, the plan of INSTEAD ends with `exit'."
   "EFFECT, a `write', a `run' or a `live', in a few words."
   (pcase-exhaustive effect
     (`(write ,path ,_) (format "write %s" path))
-    (`(,(or 'run 'live) ,argv ,_) (format "run %s" (sinopia-codec-show sinopia-argv argv)))))
+    (`(,(or 'run 'live) ,command ,_) (format "run %s" (sinopia-effect--show command)))))
 
 (defun sinopia-effect-dry (plan)
   "PLAN, but its first change is printed instead of made, and it ends there.
@@ -237,11 +282,12 @@ all the same."
       (sinopia-ok (with-temp-buffer (insert-file-contents path) (buffer-string)))
     (sinopia-err (list 'file-missing path))))
 
-(defun sinopia-effect--run-live (argv emit)
-  "Run the command ARGV; what it prints is given to EMIT as it comes.
+(defun sinopia-effect--run-live (command emit)
+  "Run COMMAND; what it prints is given to EMIT as it comes.
 EMIT takes `out' or `say' and the text.  The result is as that of
 `sinopia-effect--run-process'."
-  (let ((errors (generate-new-buffer " sinopia-effect-errors" t)))
+  (let ((errors (generate-new-buffer " sinopia-effect-errors" t))
+        (argv (sinopia-effect--argv command)))
     (unwind-protect
         (with-temp-buffer
           (let ((keep (lambda (channel)
@@ -260,7 +306,9 @@ EMIT takes `out' or `say' and the text.  The result is as that of
                                :stderr pipe :filter (funcall keep 'out) :sentinel #'ignore)
                               pipe))))
               (`(ok (,process ,pipe))
-               (process-send-eof process) ; no input, as with `call-process'
+               (pcase command
+                 (`(input ,secret ,_) (process-send-string process (sinopia-secret-text secret))))
+               (process-send-eof process)
                (while (process-live-p process) (accept-process-output process 1))
                (while (accept-process-output process 0))
                (while (accept-process-output pipe))
@@ -272,14 +320,17 @@ EMIT takes `out' or `say' and the text.  The result is as that of
       (when (get-buffer-process errors) (delete-process (get-buffer-process errors)))
       (kill-buffer errors))))
 
-(defun sinopia-effect--run-process (_state argv &optional emit)
-  "Run the command ARGV, a list of strings, with no shell and no input.
+(defun sinopia-effect--run-process (_state command &optional emit)
+  "Run COMMAND, a list of strings, with no shell; no input but its secret, if any.
 The result is (ok OUTPUT) if it exits with zero, (err (exit CODE OUTPUT ERROR))
 if it does not, and (err CONDITION) if it could not be started.  What it printed
 is kept either way: a code that is not zero is not always a failure, and then
 the answer is in OUTPUT.  With EMIT the command is live: what it prints is
 given to EMIT as it comes, with `out' or `say' before it."
-  (if emit (sinopia-effect--run-live argv emit) (sinopia-effect--run-whole argv)))
+  ;; A command fed with a secret goes by a pipe: `call-process-region' would put it in a file.
+  (pcase command
+    (`(input ,_ ,_) (sinopia-effect--run-live command (or emit #'ignore)))
+    (_ (if emit (sinopia-effect--run-live command emit) (sinopia-effect--run-whole command)))))
 
 (defun sinopia-effect--run-whole (argv)
   "Run the command ARGV and give its result when it has finished."
