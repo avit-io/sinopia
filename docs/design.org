@@ -175,6 +175,7 @@ Effect = (out testo) | (say testo)          ; stdout, stderr
        | (read percorso k)                  ; k : Result String → Plan
        | (ask argv k) | (run argv k)        ; un comando che legge, uno che cambia
        | (live argv k)                      ; uno che cambia, e stampa come il piano
+                                            ; argv può essere (input SEGRETO ARGV)
        | (exit codice)
 Plan   = List Effect
 World  = :files alist percorso → testo, :commands alist argv → Result
@@ -210,6 +211,16 @@ fallimento, e allora la risposta è lì. Si /chiede/ (=ask=) se
 legge soltanto, si /esegue/ (=run=) se può cambiare qualcosa. Che un
 comando legga soltanto non lo controlla nessuno: lo si dichiara, una
 volta, dove il comando è scritto.
+
+Un segreto è un testo che non si stampa mai: =(sinopia-secret NOME
+TESTO)= è =(secret NOME)=, dove NOME è un simbolo che nessun altro ha e
+il cui valore è il testo. Stampato, in qualunque modo, si vede il nome:
+Lisp non stampa il valore di un simbolo. Non è un filtro, è com'è fatto
+il valore; e riletto da una stampa è un nome senza testo. A un comando
+arriva sullo standard input, mai fra gli argomenti, dove la lista dei
+processi e un «would run» lo mostrerebbero: =(sinopia-effect-input
+SEGRETO ARGV)= è il comando ARGV che lo riceve. Va per una pipe, mai per
+un file.
 
 Un comando lungo si esegue /in diretta/ (=live=): ciò che stampa lo
 stampa il piano, e si vede man mano. Il significato non conosce il tempo:
