@@ -25,6 +25,9 @@
 ;; changes nothing: `sinopia-effect-dry' says the first change instead of making it, and
 ;; `sinopia-effect-reading' refuses it.  Both are functions from a plan to a plan.
 ;;
+;; The standard input is read as a file, at the path `sinopia-effect-stdin', and only by the
+;; script that asks for it.
+;;
 ;; A script is a file that starts with these two lines, and is run by bin/giornata:
 ;;   #!/usr/bin/env giornata
 ;;   ;;; -*- lexical-binding: t -*-
@@ -183,9 +186,17 @@ the commands print is not kept."
 
 ;;;; The effect
 
+(defconst sinopia-effect-stdin "/dev/stdin"
+  "The path that reads as what the script is given on its standard input.
+A script that wants it asks for it, with `sinopia-effect-read': one that does
+not ask leaves it where it is.  In `sinopia-effect-denote' it is a file like
+the others, with this path.")
+
 (defun sinopia-effect--read-file (_state path)
-  "The text of the file PATH as a result; see `sinopia-effect-denote'."
-  (if (file-regular-p path)
+  "The text of the file PATH as a result; see `sinopia-effect-denote'.
+The standard input reads to its end: it is not a regular file, and it is read
+all the same."
+  (if (or (file-regular-p path) (equal path sinopia-effect-stdin))
       (sinopia-ok (with-temp-buffer (insert-file-contents path) (buffer-string)))
     (sinopia-err (list 'file-missing path))))
 

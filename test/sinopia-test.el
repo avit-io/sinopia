@@ -541,9 +541,13 @@ Also in a narrowed buffer, and what is outside stays as it was."
     (should (equal (seq-take (sinopia-effect-denote (conta-plan (sinopia-script-input))) 3)
                    '("" "usage: conta FILE...\n" 2)))))
 
+(defvar sinopia-test--stdin nil
+  "The file that `sinopia-test--giornata' gives as the standard input, or nil for none.")
+
 (defun sinopia-test--giornata (script &rest arguments)
   "Run SCRIPT with ARGUMENTS through bin/giornata: the list (CODE OUT ERR).
-SCRIPT is a file, or the text of one to make."
+SCRIPT is a file, or the text of one to make.  Its standard input is the file
+`sinopia-test--stdin'."
   (let* ((directory (file-name-as-directory (make-temp-file "sinopia-test" t)))
          (errors (expand-file-name "errors" directory))
          (file (if (file-exists-p script) script (expand-file-name "script.el" directory)))
@@ -555,7 +559,7 @@ SCRIPT is a file, or the text of one to make."
         (with-temp-buffer
           (unless (file-exists-p script) (write-region script nil file nil 'silent))
           (let ((code (apply #'call-process (expand-file-name "bin/giornata" sinopia-test--root)
-                             nil (list t errors) nil file arguments)))
+                             sinopia-test--stdin (list t errors) nil file arguments)))
             (list code (buffer-string)
                   (with-temp-buffer (insert-file-contents errors) (buffer-string)))))
       (delete-directory directory t))))
@@ -609,6 +613,27 @@ SCRIPT is a file, or the text of one to make."
                   (lambda (channel text) (setcar seen (cons (list channel text) (car seen)))))))
     (should (equal result '("ac" "b" 0 nil)))
     (should (equal (reverse (car seen)) '((out "a") (say "b") (out "c"))))))
+
+(ert-deftest sinopia-giornata-reads-its-standard-input-when-it-asks ()
+  "The standard input is a file with a path: given, it is read to its end; none, it is empty."
+  (let ((script (concat "#!/usr/bin/env giornata\n;;; -*- lexical-binding: t -*-\n"
+                        "(sinopia-script-main (lambda (_) (list (sinopia-effect-read"
+                        " sinopia-effect-stdin (lambda (read) (list (sinopia-effect-out"
+                        " (cadr read))))))))\n"))
+        (given (make-temp-file "sinopia-test-stdin" nil nil "(a . \"b\")\nè qui\n")))
+    (unwind-protect
+        (progn
+          (should (equal (let ((sinopia-test--stdin given)) (sinopia-test--giornata script))
+                         '(0 "(a . \"b\")\nè qui\n" "")))
+          (should (equal (sinopia-test--giornata script) '(0 "" ""))))
+      (delete-file given)))
+  (should (equal (seq-take (sinopia-effect-denote
+                            (list (sinopia-effect-read
+                                   sinopia-effect-stdin
+                                   (lambda (read) (list (sinopia-effect-out (cadr read))))))
+                            (list :files (list (cons sinopia-effect-stdin "x\n"))))
+                            3)
+                 '("x\n" "" 0))))
 
 (ert-deftest sinopia-giornata-gives-the-environment-and-runs-dry ()
   "The script reads its own option, and makes its plan dry: one line of its own."
