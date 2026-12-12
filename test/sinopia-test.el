@@ -15,6 +15,7 @@
 (require 'sinopia-codec)
 (require 'sinopia-edit)
 (require 'sinopia-effect)
+(require 'sinopia-steps)
 (load (expand-file-name "../tools/good-parts.el" (file-name-directory (or load-file-name buffer-file-name))) nil t)
 
 (defconst sinopia-test--root
@@ -651,6 +652,102 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
 (ert-deftest sinopia-giornata-makes-one-line-of-an-error ()
   (should (equal (sinopia-test--giornata ";;; -*- lexical-binding: t -*-\n(error \"boom\")\n")
                  '(1 "" "boom\n"))))
+
+;;;; A plan read as its prediction
+
+(sinopia-law-ert
+ (sinopia-law 'sinopia-effect-predict-changes-nothing
+              "A plan read as its prediction leaves the files as they were."
+              (list (sinopia-test--gen-plan))
+              (lambda (plan)
+                (null (nth 3 (sinopia-effect-denote (sinopia-effect-predict plan)))))))
+
+(ert-deftest sinopia-effect-predict-examples ()
+  (let* ((name (lambda (version) (concat "shop:" version)))
+         ;; It reads the version, builds, and prints the name it built: predictable.
+         (build (list (sinopia-effect-ask
+                       '("version")
+                       (pcase-lambda (`(ok ,version))
+                         (list (sinopia-effect-live
+                                (list "docker" "build" (funcall name version))
+                                (lambda (_) (list (sinopia-effect-out (funcall name version))))))))))
+         ;; It prints what the command printed: not predictable.
+         (echo (list (sinopia-effect-run '("push") (pcase-lambda (`(ok ,out)) (list (sinopia-effect-out out))))))
+         (world '(:commands ((("version") . (ok "1.0"))
+                             (("docker" "build" "shop:1.0") . (ok "step 1\n"))))))
+    ;; What it gives is what it would give, and nothing is built.
+    (should (equal (sinopia-effect-denote (sinopia-effect-predict build) world)
+                   '("shop:1.0" "" 0 nil)))
+    (should (equal (car (sinopia-effect-denote build world)) "step 1\nshop:1.0"))
+    (should (equal (sinopia-effect-denote (sinopia-effect-predict echo))
+                   '("" "not predictable: it prints what a change printed\n" 1 nil)))
+    ;; A write is left out, and what follows it goes on.
+    (should (equal (sinopia-effect-denote
+                    (sinopia-effect-predict (list (sinopia-effect-write "a" "x") (sinopia-effect-out "on"))))
+                   '("on" "" 0 nil)))))
+
+;;;; Steps
+
+(defun sinopia-test--said (steps)
+  "What STEPS mean, followed by printing their value: (OUT ERR CODE FILES)."
+  (sinopia-effect-denote (funcall steps (lambda (value) (list (sinopia-effect-out (format "=%S" value)))))))
+
+(defun sinopia-test--saying (text)
+  "The function that makes of a value the steps that print TEXT and give the value with TEXT."
+  (lambda (value)
+    (sinopia-steps-use (sinopia-steps-of (list (sinopia-effect-out text)))
+                       (lambda (_) (sinopia-steps-done (format "%s%s" value text))))))
+
+(seq-do
+ #'sinopia-law-ert
+ (list
+  (sinopia-law 'sinopia-steps-left-identity
+               "Done, then use, is the function applied to the value."
+               (list (sinopia-gen-string) (sinopia-gen-string))
+               (lambda (value text)
+                 (let ((f (sinopia-test--saying text)))
+                   (equal (sinopia-test--said (sinopia-steps-use (sinopia-steps-done value) f))
+                          (sinopia-test--said (funcall f value))))))
+  (sinopia-law 'sinopia-steps-right-identity
+               "Use, then done, is the steps themselves."
+               (list (sinopia-gen-string) (sinopia-gen-string))
+               (lambda (value text)
+                 (let ((m (funcall (sinopia-test--saying text) value)))
+                   (equal (sinopia-test--said (sinopia-steps-use m #'sinopia-steps-done))
+                          (sinopia-test--said m)))))
+  (sinopia-law 'sinopia-steps-associativity
+               "Two uses nest either way."
+               (list (sinopia-gen-string) (sinopia-gen-string) (sinopia-gen-string))
+               (lambda (a b c)
+                 (let ((m (funcall (sinopia-test--saying a) ""))
+                       (f (sinopia-test--saying b))
+                       (g (sinopia-test--saying c)))
+                   (equal (sinopia-test--said (sinopia-steps-use (sinopia-steps-use m f) g))
+                          (sinopia-test--said
+                           (sinopia-steps-use m (lambda (x) (sinopia-steps-use (funcall f x) g))))))))))
+
+(ert-deftest sinopia-steps-examples ()
+  (let* ((read (sinopia-steps
+                 (use text (sinopia-steps-effect #'sinopia-effect-read "notes"))
+                 (use _    (sinopia-steps-of (list (sinopia-effect-out "read "))))
+                 (pcase text
+                   (`(ok ,words) (done (length words)))
+                   (_ (fail "no notes" 2)))))
+         (count 0)
+         (lazy (sinopia-steps
+                 (use _ (progn (setq count (1+ count)) (sinopia-steps-done nil)))
+                 (done count))))
+    (should (equal (sinopia-test--said read) '("read " "no notes\n" 2 nil)))
+    (should (equal (sinopia-effect-denote
+                    (funcall read (lambda (n) (list (sinopia-effect-out (format "%d" n)))))
+                    '(:files (("notes" . "four"))))
+                   '("read 4" "" 0 (("notes" . "four")))))
+    ;; No line is built before the plan is asked for.
+    (should (equal count 0))
+    (should (equal (sinopia-steps-plan lazy) nil))
+    (should (equal count 1))
+    ;; A line that is not a use, before the last, is refused where it is written.
+    (should-error (macroexpand-all '(sinopia-steps (done 1) (done 2))))))
 
 ;;;; The good parts
 
