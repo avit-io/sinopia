@@ -76,11 +76,11 @@
                                #'*)
                  10)))
 
-(ert-deftest sinopia-card-laws-are-five-for-two-constructors ()
+(ert-deftest sinopia-card-laws-are-six-for-two-constructors ()
   (should (equal (seq-map #'sinopia-law-name (sinopia-card-laws sinopia-test-shape))
                  '(sinopia-test-shape-circle-in sinopia-test-shape-circle-beta
                    sinopia-test-shape-rect-in sinopia-test-shape-rect-beta
-                   sinopia-test-shape-eta))))
+                   sinopia-test-shape-eta sinopia-test-shape-out))))
 
 (ert-deftest sinopia-card-laws-see-a-wrong-card ()
   "A pair that leaves with car and cdr exchanged: beta says so, with a small case."
@@ -121,6 +121,31 @@
 
 (ert-deftest sinopia-case-wants-a-handler-for-each-introducer ()
   (should-error (sinopia-case sinopia-maybe nil #'list)))
+
+(ert-deftest sinopia-case-checks-what-a-compiler-would ()
+  "With one type, the check moves to the eliminator: membership, cover, arity."
+  (let ((area (list (lambda (radius) (* 3 radius radius)) #'*)))
+    (should (equal (should-error (apply #'sinopia-case sinopia-test-shape '(square 1) area)
+                                 :type 'wrong-type-argument)
+                   '(wrong-type-argument sinopia-test-shape (square 1))))
+    (should-error (apply #'sinopia-case sinopia-test-shape '(circle 1 2) area)
+                  :type 'wrong-type-argument)
+    (should-error (sinopia-case sinopia-test-shape '(circle 1) (lambda () 0) #'*)
+                  :type 'wrong-number-of-arguments)
+    (should (equal (should-error (sinopia-case sinopia-nat -3 (lambda () 'zero) #'list)
+                                 :type 'wrong-type-argument)
+                   '(wrong-type-argument sinopia-nat -3)))))
+
+(ert-deftest sinopia-out-sees-a-predicate-that-is-not-total ()
+  "A predicate that fails on what is not a number: the eliminator cannot refuse
+it, it breaks.  Out says so; the other laws see only numbers."
+  (let ((partial (sinopia-card :name 'partial
+                               :pred (lambda (n) (>= n 0))
+                               :intros (sinopia-card-intros sinopia-nat)
+                               :split (sinopia-card-split sinopia-nat))))
+    (should (equal (seq-map #'sinopia-law-name
+                            (seq-filter #'sinopia-law-check (sinopia-card-laws partial)))
+                   '(partial-eta partial-out)))))
 
 (ert-deftest sinopia-maybe-keeps-a-nil-that-is-there ()
   (should (equal (sinopia-case sinopia-maybe (list nil) (lambda () 'nothing) #'list)

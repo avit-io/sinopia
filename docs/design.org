@@ -12,7 +12,11 @@ Tre affermazioni, una sola forma:
 1. *Un tipo è una coppia entrata/uscita.* Ogni voce della somma si
    conosce da come ci si entra (introduttori) e da come se ne esce
    (eliminatore). Che siano inversi è una legge (β, η), e la legge è un
-   test.
+   test. Con un tipo solo, entrare non controlla niente: =list= costruisce
+   qualunque cosa. Ciò che un compilatore controllerebbe prima di eseguire
+   (che il valore sia del tipo, che ci sia un ramo per ogni costruttore,
+   che ogni ramo prenda i suoi argomenti) si sposta all'uscita: lo fa
+   l'eliminatore, eseguendo, ogni volta.
 2. *Una stringa «semantica» è un valore che ha perso gli eliminatori.*
    Si lavora sul valore strutturato e si rende stringa al bordo. La coppia
    leggi/mostra è di nuovo entrata/uscita, con la sua legge di andata e
@@ -58,7 +62,7 @@ shrinking. Una proprietà che segnala un errore non tiene.
 Card  = nome, pred, intros : List (nome, List Gen, funzione), split
 split : valore → (indice . argomenti)          ; l'uscita, uno strato solo
 
-sinopia-case      : Card × valore × gestore… → risultato
+sinopia-case      : Card × valore × gestore… → risultato   ; controlla, poi smonta
 sinopia-card-gen  : Card → Gen valore
 sinopia-card-laws : Card → List Law
 sinopia-data      : nome × costruttori × [funzioni] → Card
@@ -73,10 +77,26 @@ Le leggi generate, per ogni introduttore =i=:
 - β: =(sinopia-case (intro_i a…) dice_0 … dice_n) = (i a…)=, dove =dice_j=
   rende =(j argomenti…)=: una legge sola prova =split= e l'eliminatore
 
-e una per la scheda:
+e due per la scheda:
 
 - η: =(apply intro_i a…) = v= dove =(i a…) = (split v)=, per ogni =v= che
   =pred= accetta: quelli degli introduttori e valori qualunque
+- out, fuori: per ogni =v= che =pred= rifiuta, =(sinopia-case v …)= segnala
+  =(wrong-type-argument nome v)= senza chiamare un gestore. È il controllo
+  di tipo, all'uscita; e vede un =pred= che non è totale, che su un valore
+  qualunque si rompe invece di dire no
+
+=sinopia-case= controlla, prima di smontare, ciò che un compilatore
+controllerebbe prima di eseguire:
+
+| controllo                                | con i tipi | qui                                                    |
+|------------------------------------------+------------+--------------------------------------------------------|
+| il valore è del tipo                     | compilando | =pred=, o =(wrong-type-argument nome valore)=          |
+| un gestore per ogni introduttore         | compilando | li conta, o un errore                                  |
+| ogni gestore prende i suoi argomenti     | compilando | =func-arity=, o =wrong-number-of-arguments=            |
+
+Lo dice come Emacs lo dice di =car=: =(car 3)= è il controllo di =listp=
+che arriva quando ci si esce.
 
 Schede: =null=, =pair=, =list=, =nat=, =maybe=, =symbol=, =string=,
 =result=. =list=, =nat= e =string= sono /viste/: una scheda è un
@@ -86,7 +106,9 @@ La rappresentazione è quella di Bottega: =Maybe= è =nil= o una lista di
 un elemento; un costruttore è =(nome argomento …)=.
 
 L'eliminatore di tutti i giorni resta =pcase= / =pcase-exhaustive=.
-=sinopia-case= è la forma su cui si enunciano le leggi.
+=sinopia-case= è la forma su cui si enunciano le leggi. =pcase-exhaustive=
+fa una parte degli stessi controlli, e solo per il valore che arriva: un
+ramo dimenticato non lo dice finché un valore non ci cade.
 
 ** =sinopia-codec=: al posto delle stringhe semantiche
 
@@ -313,7 +335,7 @@ annidano in un verso o nell'altro.
 
 1. *Una somma.* =(sinopia-defdata figura (cerchio raggio) (rettangolo
    base altezza))= → =(figura-cerchio 2)= è la lista =(cerchio 2)= →
-   =pcase-exhaustive= la elimina → =(sinopia-card-laws figura)= dà cinque
+   =pcase-exhaustive= la elimina → =(sinopia-card-laws figura)= dà sei
    leggi senza scriverne una.
 2. *Un tasto.* =(sinopia-codec-read sinopia-key "C-x C-f")= → =(ok [24 6])=
    → si lavora sul vettore → =sinopia-codec-show= al bordo.
@@ -351,8 +373,11 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
   piano: =(ok uscita)=. In diretta si vede.
 - Uno script non è tutto o niente come un edit: un errore a metà lascia
   i file già scritti.
-- Nessun controllo statico di copertura: =pcase-exhaustive= avvisa a
-  tempo d'esecuzione.
+- Nessun controllo statico: è la conseguenza della grande somma, non una
+  dimenticanza (vedi l'idea, punto 1). =sinopia-case= controlla tutto a
+  ogni chiamata; =pcase-exhaustive= solo il ramo che un valore cerca, quando
+  lo cerca. Un ramo dimenticato in codice che nessun valore attraversa non
+  lo dice nessuno.
 
 * Dopo
 
