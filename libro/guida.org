@@ -50,7 +50,8 @@ Hai due funzioni con un nome, che si trovano con =C-h f=, e una costante,
 
 Si esce con =pcase=, che c'è già. Usa =pcase-exhaustive=: un caso che hai
 dimenticato diventa un errore, non un =nil= che riaffiora tre funzioni
-più in là.
+più in là. È il controllo che un linguaggio con i tipi farebbe compilando;
+qui lo fa l'eliminatore, quando un valore ci arriva.
 
 #+begin_src emacs-lisp :results silent
 (defun guida-segna (voce)
@@ -68,7 +69,9 @@ più in là.
 : ((fatta "pane") (fatta "latte"))
 
 =sinopia-case= fa lo stesso con una funzione per costruttore, nell'ordine
-in cui li hai scritti. È la forma su cui sono dette le leggi; giorno per
+in cui li hai scritti, e prima di smontare controlla tutto: che il valore
+sia una voce, che le funzioni siano una per costruttore, che ciascuna
+prenda i suoi argomenti. È la forma su cui sono dette le leggi; giorno per
 giorno ti basta =pcase=. ([[file:01-somma.org][Capitolo 1]].)
 
 * Metti le leggi fra i tuoi test
@@ -80,7 +83,7 @@ Le leggi della scheda non le scrivi: le chiedi.
 #+end_src
 
 #+RESULTS:
-: (guida-voce-fatta-in guida-voce-fatta-beta guida-voce-aperta-in guida-voce-aperta-beta guida-voce-eta)
+: (guida-voce-fatta-in guida-voce-fatta-beta guida-voce-aperta-in guida-voce-aperta-beta guida-voce-eta guida-voce-out)
 
 Nel file dei tuoi test, una riga le fa diventare test di ERT, ciascuna
 con il suo nome:

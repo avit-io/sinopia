@@ -34,7 +34,9 @@ e poi non si vede.
 Un linguaggio non tipizzato ha un tipo solo, una grande somma. Tre affermazioni, una forma:
 
 1. **Un tipo è un modo di entrare e un modo di uscire.** Che siano inversi è una legge, e la
-   legge è un test (`sinopia-sum`, `sinopia-law`).
+   legge è un test (`sinopia-sum`, `sinopia-law`). Con un tipo solo entrare non controlla
+   niente: ciò che un compilatore controllerebbe prima di eseguire, qui lo controlla
+   l'eliminatore, eseguendo.
 2. **Una stringa «semantica» è un valore che ha perso l'uscita.** Si lavora sul valore
    (`sinopia-codec`).
 3. **Un effetto è un valore finché non lo si applica.** Leggi, calcola, applica: il buffer cambia

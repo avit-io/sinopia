@@ -64,13 +64,18 @@ Sono le stesse per ogni scheda, e quindi non si scrivono: si chiedono.
 | sinopia-maybe-just-in      | What `just' builds is a `sinopia-maybe'.                        |
 | sinopia-maybe-just-beta    | Splitting what `just' builds gives back its arguments.          |
 | sinopia-maybe-eta          | A `sinopia-maybe' is what its introducer builds from its split. |
+| sinopia-maybe-out          | What is not a `sinopia-maybe' is refused by the eliminator.     |
 
 - /in/: ciò che un introduttore costruisce è del tipo;
 - /beta/: chi entra e subito esce ritrova gli argomenti;
 - /eta/: chi esce e rientra ritrova il valore. Vale per ogni valore che il
   predicato accetta, anche se nessun introduttore l'ha costruito: così un
   predicato troppo largo si vede. È η che ha tolto dalle stringhe i byte
-  grezzi: ="\300"= esce come =192= e rientra come un'altra stringa.
+  grezzi: ="\300"= esce come =192= e rientra come un'altra stringa;
+- /out/: ciò che il predicato rifiuta, l'eliminatore lo rifiuta, come
+  =car= rifiuta un numero, prima di chiamare un gestore. È il controllo di
+  tipo, fatto all'uscita (capitolo 1). Vede anche un predicato che non è
+  totale: uno che su un valore qualunque si rompe invece di dire no.
 
 * Una scheda sbagliata
 

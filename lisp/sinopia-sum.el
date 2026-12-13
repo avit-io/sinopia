@@ -13,6 +13,13 @@
 ;; `sinopia-case', a handler for each introducer.  Day to day the eliminator is `pcase', which
 ;; is already there; `sinopia-case' is the form the laws are stated on.
 ;;
+;; With one type, entering checks nothing: `list' builds anything, and no one asks the
+;; predicate.  What a compiler would check before running, here the eliminator checks while
+;; running: that the value is of the type, that there is a handler for each introducer, that
+;; each handler takes the arguments its introducer gives.  `sinopia-case' checks all three, each
+;; time, and says which one failed as Emacs says it of `car': `wrong-type-argument',
+;; `wrong-number-of-arguments'.  The law out says the first one.
+;;
 ;; The representation is the one of Bottega: a maybe is nil or a list of one element, a
 ;; constructor is the list (name argument ...).
 
@@ -36,15 +43,32 @@ arguments."
   (intros nil :read-only t)
   (split nil :read-only t))
 
+(defun sinopia-case--takes (handler count)
+  "Whether HANDLER can be called with COUNT arguments."
+  (pcase-let ((`(,least . ,most) (func-arity handler)))
+    (and (<= least count) (or (eq most 'many) (<= count most)))))
+
 (defun sinopia-case (card value &rest handlers)
   "Eliminate VALUE, of the type of CARD: one of HANDLERS for each introducer.
 They are in the order of the introducers.  The handler of the introducer VALUE
-came from is applied to its arguments."
-  (unless (= (length handlers) (length (sinopia-card-intros card)))
-    (error "`%s' has %d introducers, and %d handlers were given"
-           (sinopia-card-name card) (length (sinopia-card-intros card)) (length handlers)))
-  (pcase-let ((`(,index . ,arguments) (funcall (sinopia-card-split card) value)))
-    (apply (nth index handlers) arguments)))
+came from is applied to its arguments.
+
+What a compiler would check before running is checked here, each time, before
+anything is taken apart: a handler for each introducer, or an error; each
+handler taking the arguments of its introducer, or `wrong-number-of-arguments';
+VALUE of the type, or (wrong-type-argument CARD-NAME VALUE)."
+  (let ((intros (sinopia-card-intros card)))
+    (unless (= (length handlers) (length intros))
+      (error "`%s' has %d introducers, and %d handlers were given"
+             (sinopia-card-name card) (length intros) (length handlers)))
+    (seq-mapn (pcase-lambda (`(,_ ,gens ,_) handler)
+                (unless (sinopia-case--takes handler (length gens))
+                  (signal 'wrong-number-of-arguments (list handler (length gens)))))
+              intros handlers)
+    (unless (funcall (sinopia-card-pred card) value)
+      (signal 'wrong-type-argument (list (sinopia-card-name card) value)))
+    (pcase-let ((`(,index . ,arguments) (funcall (sinopia-card-split card) value)))
+      (apply (nth index handlers) arguments))))
 
 (defun sinopia-card-gen (card)
   "A generator of the values of CARD: whatever its introducers build."
@@ -55,11 +79,13 @@ came from is applied to its arguments."
             (sinopia-card-intros card))))
 
 (defun sinopia-card-laws (card)
-  "The laws of CARD, a list: for each introducer membership and beta, then eta.
-Membership: what an introducer builds is of the type.  Beta: eliminating with
+  "The laws of CARD, a list: for each introducer in and beta, then eta and out.
+In: what an introducer builds is of the type.  Beta: eliminating with
 `sinopia-case' right after entering gives back the introducer and its arguments.
 Eta: entering again with what one left with gives back the value, and this for
-any value the predicate takes, also one that no introducer built."
+any value the predicate takes, also one that no introducer built.  Out: a value
+the predicate does not take is not eliminated: `sinopia-case' refuses it, as
+`car' refuses a number, and no handler is called."
   (let* ((name (sinopia-card-name card))
          (pred (sinopia-card-pred card))
          (intros (sinopia-card-intros card))
@@ -90,7 +116,16 @@ any value the predicate takes, also one that no introducer built."
                           (or (not (funcall pred value))
                               (pcase-let ((`(,index . ,arguments)
                                            (apply #'sinopia-case card value tellers)))
-                                (equal (apply (nth 2 (nth index intros)) arguments) value)))))))))
+                                (equal (apply (nth 2 (nth index intros)) arguments) value)))))
+           (sinopia-law (intern (format "%s-out" name))
+                        (format "What is not a `%s' is refused by the eliminator." name)
+                        (list (sinopia-gen-any))
+                        (lambda (value)
+                          (or (funcall pred value)
+                              (equal (condition-case condition
+                                         (progn (apply #'sinopia-case card value tellers) 'eliminated)
+                                       (wrong-type-argument condition))
+                                     (list 'wrong-type-argument name value)))))))))
 
 ;;;; The cards of what Emacs Lisp already has
 
