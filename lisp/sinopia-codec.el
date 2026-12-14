@@ -114,9 +114,15 @@ not read.")
    :name 'sinopia-argv
    :parse #'split-string-shell-command
    ;; Not `combine-and-quote-strings': it loses the empty argument, and its quotes are not
-   ;; those that `split-string-shell-command' reads.
-   :render (lambda (arguments) (mapconcat #'shell-quote-argument arguments " "))
-   :gen (sinopia-gen-list (sinopia-gen-string "ab '\"\\\n$è")))
+   ;; those that `split-string-shell-command' reads.  An argument the shell reads as it is
+   ;; stays as it is: shop:1.0, not shop\:1.0.
+   :render (lambda (arguments)
+             (mapconcat (lambda (argument)
+                          (if (string-match-p "\\`[-A-Za-z0-9_./:=@,+%]+\\'" argument)
+                              argument
+                            (shell-quote-argument argument)))
+                        arguments " "))
+   :gen (sinopia-gen-list (sinopia-gen-string "ab '\"\\\n$è:=/")))
   "A command line: the string for the shell, and the list of its arguments.")
 
 ;;;; Lines: "a\nb\n" and the list of its lines
