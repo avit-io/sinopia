@@ -18,8 +18,9 @@
 ;; for a shell.  One that exits with a code that is not zero gives (err (exit CODE OUTPUT
 ;; ERROR)).  It is asked (`ask') if it only reads, and run (`run') if it may change something:
 ;; nobody can check that, so it is said, once, where the command is written.  A command run
-;; live (`live') prints as the script: what it prints is seen as it comes, and it means what
-;; running it and then printing its output means.
+;; live (`live') is watched: what it prints, on either output, is seen on the standard error as
+;; it comes, and the plan has it in its answer.  The standard output of a plan is only what it
+;; says with `out': its values; the rest is the story, on the standard error.
 ;;
 ;; Since what changes the world is known by its constructor, a plan can be made into one that
 ;; changes nothing: `sinopia-effect-dry' says the first change instead of making it,
@@ -54,7 +55,7 @@
   (ask argv k)                          ; a command that only reads; K as for `run'
                                         ; ARGV, in all three, may be (input SECRET ARGV)
   (run argv k)                          ; K takes (ok OUTPUT) or (err REASON) and gives a plan
-  (live argv k)                         ; as `run', and what the command prints the plan prints
+  (live argv k)                         ; as `run', and who watches sees what it prints, on stderr
   (exit code))
 
 ;;;; Secrets, and commands fed with one
@@ -141,8 +142,9 @@ reading goes on with comes before the rest; `exit' leaves the rest undone."
       (`((live ,argv ,k) . ,rest)
        (let* ((result (funcall run state argv emit))
               (printed (sinopia-effect--printed result)))
+         ;; What it printed, on either output, is the story: it goes with what the plan says.
          (next (append (funcall k result) rest)
-               (concat out (car printed)) (concat err (cdr printed)) state)))
+               out (concat err (car printed) (cdr printed)) state)))
       (`((exit ,code) . ,_) (list out err code state))
       (_ (signal 'wrong-type-argument (list 'sinopia-effect (car-safe plan)))))))
 
@@ -153,8 +155,8 @@ from lists of arguments to the results they give; a command fed with a secret is
 (input TEXT ARGV), with the text of the secret.  FILES is the alist of the
 files afterwards, sorted by path.  A file that is not there reads as
 \(err (file-missing PATH)), a command with no answer as (err (no-answer ARGV)).
-A live command means its answer, and that what the answer says it printed is in
-OUT and ERR."
+A live command means its answer, and that what the answer says it printed, on
+either output, is in ERR: it is the story."
   (let ((commands (plist-get world :commands)))
     (sinopia-effect--fold
      plan
@@ -204,11 +206,12 @@ change: for nothing to follow at all, the plan of INSTEAD ends with `exit'."
     (`(,(or 'run 'live) ,command ,_) (format "run %s" (sinopia-effect--show command)))))
 
 (defun sinopia-effect-dry (plan)
-  "PLAN, but its first change is printed instead of made, and it ends there.
+  "PLAN, but its first change is said instead of made, and it ends there.
+It is said on the standard error: it is the story, not an output of the plan.
 What it reads and asks, it does: that is how it knows what it would change."
   (sinopia-effect-instead
    plan (lambda (effect)
-          (list (sinopia-effect-out (format "would %s\n" (sinopia-effect--words effect)))
+          (list (sinopia-effect-say (format "would %s\n" (sinopia-effect--words effect)))
                 (sinopia-effect-exit 0)))))
 
 (defun sinopia-effect-reading (plan)
@@ -227,11 +230,12 @@ What it reads and asks, it does: that is how it knows what it would change."
 (defun sinopia-effect-predict (plan)
   "PLAN read as its prediction: its changes are taken as made, and not made.
 What it reads and asks, it does.  Each change is said, as `sinopia-effect-dry'
-says it, and not made: after a `write' the plan goes on, after a `run' or a
-`live' it goes on as if the command had succeeded.  So what the plan
-prints is what it would print, if what follows a change depends on whether it
-succeeded and not on what it printed.  A plan that prints what a change
-printed is not predictable: that is said, and it leaves with 1."
+says it, on the standard error, and not made: after a `write' the plan goes
+on, after a `run' or a `live' it goes on as if the command had succeeded.  So
+what the plan prints on its standard output is what it would print, if what
+follows a change depends on whether it succeeded and not on what it printed.
+A plan that prints what a change printed is not predictable: that is said, and
+it leaves with 1."
   ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--fold'.
   (named-let next ((rest plan) (done nil))
     (let* ((effect (car rest))
@@ -241,7 +245,7 @@ printed is not predictable: that is said, and it leaves with 1."
              (next (append (and (not (eq tag 'write))
                                 (funcall (nth 2 effect) (sinopia-ok sinopia-effect--predicted)))
                            (cdr rest))
-                   (cons (sinopia-effect-out (format "would %s\n" (sinopia-effect--words effect)))
+                   (cons (sinopia-effect-say (format "would %s\n" (sinopia-effect--words effect)))
                          done)))
             ((memq tag '(read ask))
              (pcase-let ((`(,_ ,what ,k) effect))
@@ -288,17 +292,18 @@ all the same."
     (sinopia-err (list 'file-missing path))))
 
 (defun sinopia-effect--run-live (command emit)
-  "Run COMMAND; what it prints is given to EMIT as it comes.
-EMIT takes `out' or `say' and the text.  The result is as that of
-`sinopia-effect--run-process'."
+  "Run COMMAND; what it prints is given to EMIT as it comes, as `say'.
+What a live command prints, on either of its outputs, is the story for who
+watches, never the output of the plan.  It is kept apart all the same: the
+result is as that of `sinopia-effect--run-process'."
   (let ((errors (generate-new-buffer " sinopia-effect-errors" t))
         (argv (sinopia-effect--argv command)))
     (unwind-protect
         (with-temp-buffer
-          (let ((keep (lambda (channel)
+          (let ((keep (lambda (_channel)
                         (lambda (process text)
                           (with-current-buffer (process-buffer process) (insert text))
-                          (funcall emit channel text)))))
+                          (funcall emit 'say text)))))
             (pcase (sinopia-try
                     (lambda ()
                       (let ((pipe (make-pipe-process
