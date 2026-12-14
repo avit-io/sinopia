@@ -503,15 +503,16 @@ Also in a narrowed buffer, and what is outside stays as it was."
   (let* ((show (lambda (read) (list (sinopia-effect-out (format "%S" read)))))
          (plan (list (sinopia-effect-run '("printf" "%s|" "a b" "'$HOME") show)
                      (sinopia-effect-run '("sh" "-c" "echo so far; echo no >&2; exit 3") show))))
-    ;; What a command printed before it left with a code is not lost.
+    ;; What a command printed before it left with a code is not lost; what it said on its
+    ;; standard error is the story.
     (should (equal (sinopia-effect-perform plan)
-                   '("(ok \"a b|'$HOME|\")(err (exit 3 \"so far\n\" \"no\n\"))" "" 0 nil)))
+                   '("(ok \"a b|'$HOME|\")(err (exit 3 \"so far\n\" \"no\n\"))" "no\n" 0 nil)))
     ;; The same plan, with the answers given: the meaning does not run anything.
     (should (equal (sinopia-effect-denote
                     plan '(:commands ((("printf" "%s|" "a b" "'$HOME") . (ok "a b|'$HOME|"))
                                       (("sh" "-c" "echo so far; echo no >&2; exit 3")
                                        . (err (exit 3 "so far\n" "no\n"))))))
-                   '("(ok \"a b|'$HOME|\")(err (exit 3 \"so far\n\" \"no\n\"))" "" 0 nil)))
+                   '("(ok \"a b|'$HOME|\")(err (exit 3 \"so far\n\" \"no\n\"))" "no\n" 0 nil)))
     (should (equal (car (read (car (sinopia-effect-perform
                                      (list (sinopia-effect-run '("sinopia-no-such-program") show))))))
                    'err))))

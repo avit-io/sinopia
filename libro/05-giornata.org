@@ -198,6 +198,10 @@ quelli che un altro programma leggerà. Sull'errore standard va il
 /racconto/: ciò che succede, per chi guarda. La compilazione che scorre è
 racconto; il nome di ciò che ha costruito è un valore.
 
+L'errore standard di un comando è sempre racconto, anche di uno chiesto o
+eseguito: chi guarda lo vede mentre arriva. In diretta lo diventa anche
+l'uscita.
+
 Il significato non conosce il tempo. Un comando in diretta vuol dire:
 eseguilo, e racconta ciò che ha stampato, su tutte e due le sue uscite.
 
@@ -239,8 +243,8 @@ fallisce, e il piano con cui proseguire se riescono tutti.
   '(("git" "add" "nota.txt") ("git" "commit" "-m" "una nota") ("git" "push"))
   (lambda (comando motivo)
     (pcase motivo
-      (`(exit ,codice ,_ ,errore)
-       (list (sinopia-effect-say (format "%s: %d, %s" (string-join comando " ") codice errore))
+      (`(exit ,codice . ,_)
+       (list (sinopia-effect-say (format "%s: %d\n" (string-join comando " ") codice))
              (sinopia-effect-exit 1)))))
   (list (sinopia-effect-out "spinto\n")))
  '(:commands ((("git" "add" "nota.txt") . (ok ""))
@@ -248,8 +252,13 @@ fallisce, e il piano con cui proseguire se riescono tutti.
 #+end_src
 
 #+RESULTS:
-: ("" "git commit -m una nota: 1, niente da registrare
+: ("" "niente da registrare
+: git commit -m una nota: 1
 : " 1 nil)
+
+Ciò che il comando ha detto sul suo errore standard è già racconto: chi
+guarda l'ha visto mentre arrivava. Lo script non lo ripete; dice quale
+comando, e con che codice.
 
 Il terzo comando non ha una risposta nel mondo finto, e non serve: non è
 mai stato eseguito.

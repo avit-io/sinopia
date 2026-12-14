@@ -17,10 +17,11 @@
 ;; reading to the plan that goes on.  A command is the list of its arguments, never a string
 ;; for a shell.  One that exits with a code that is not zero gives (err (exit CODE OUTPUT
 ;; ERROR)).  It is asked (`ask') if it only reads, and run (`run') if it may change something:
-;; nobody can check that, so it is said, once, where the command is written.  A command run
-;; live (`live') is watched: what it prints, on either output, is seen on the standard error as
-;; it comes, and the plan has it in its answer.  The standard output of a plan is only what it
-;; says with `out': its values; the rest is the story, on the standard error.
+;; nobody can check that, so it is said, once, where the command is written.  What a command
+;; says on its standard error is the story: who watches sees it as it comes, and the plan has
+;; it in the answer.  A command run live (`live') is watched whole: what it prints on its output
+;; is the story too.  The standard output of a plan is only what it says with `out': its
+;; values; the rest is the story, on the standard error.
 ;;
 ;; Since what changes the world is known by its constructor, a plan can be made into one that
 ;; changes nothing: `sinopia-effect-dry' says the first change instead of making it,
@@ -116,10 +117,12 @@ One that could not be started printed nothing."
   "Go through PLAN from STATE and give the list (OUT ERR CODE STATE).
 The world is three functions: READ takes the state and a path and gives a
 result; WRITE takes the state, a path and a text and gives the new state; RUN
-takes the state and a list of arguments and gives a result; for a command that
-is live it takes EMIT too, and what the command prints is its to emit.  EMIT is
-called with `out' or `say' and the text, as each is printed.  The plan that a
-reading goes on with comes before the rest; `exit' leaves the rest undone."
+takes the state, a list of arguments, EMIT and whether the command is live,
+and gives a result; what the command prints to be seen is its to emit.  EMIT is
+called with `out' or `say' and the text, as each is printed.  What a command
+says on its standard error is the story, and goes with what the plan says; of
+a live one, what it prints on its output too.  The plan that a reading goes on
+with comes before the rest; `exit' leaves the rest undone."
   (named-let next ((plan plan) (out "") (err "") (state state))
     (pcase plan
       ('nil (list out err 0 state))
@@ -136,13 +139,16 @@ reading goes on with comes before the rest; `exit' leaves the rest undone."
       ;; function, `next' would no longer be a tail call, and a long plan would go as deep as
       ;; it is long.
       (`((ask ,argv ,k) . ,rest)
-       (next (append (funcall k (funcall run state argv)) rest) out err state))
+       (let ((result (funcall run state argv emit nil)))
+         (next (append (funcall k result) rest)
+               out (concat err (cdr (sinopia-effect--printed result))) state)))
       (`((run ,argv ,k) . ,rest)
-       (next (append (funcall k (funcall run state argv)) rest) out err state))
+       (let ((result (funcall run state argv emit nil)))
+         (next (append (funcall k result) rest)
+               out (concat err (cdr (sinopia-effect--printed result))) state)))
       (`((live ,argv ,k) . ,rest)
-       (let* ((result (funcall run state argv emit))
+       (let* ((result (funcall run state argv emit t))
               (printed (sinopia-effect--printed result)))
-         ;; What it printed, on either output, is the story: it goes with what the plan says.
          (next (append (funcall k result) rest)
                out (concat err (car printed) (cdr printed)) state)))
       (`((exit ,code) . ,_) (list out err code state))
@@ -155,8 +161,9 @@ from lists of arguments to the results they give; a command fed with a secret is
 (input TEXT ARGV), with the text of the secret.  FILES is the alist of the
 files afterwards, sorted by path.  A file that is not there reads as
 \(err (file-missing PATH)), a command with no answer as (err (no-answer ARGV)).
-A live command means its answer, and that what the answer says it printed, on
-either output, is in ERR: it is the story."
+A command means its answer, and that what the answer says it printed on its
+standard error, and of a live one on its output too, is in ERR: the story.
+A world says the story of a command that failed: (ok OUTPUT) has none."
   (let ((commands (plist-get world :commands)))
     (sinopia-effect--fold
      plan
@@ -168,7 +175,7 @@ either output, is in ERR: it is the story."
        (seq-sort-by #'car #'string<
                     (cons (cons path text)
                           (seq-remove (lambda (file) (equal (car file) path)) files))))
-     (lambda (_files command &optional _emit)
+     (lambda (_files command _emit _live)
        ;; A command fed with a secret means what it does with the text: the world says it so.
        (let* ((key (pcase command
                      (`(input ,secret ,argv) (list 'input (sinopia-secret-text secret) argv))
@@ -291,31 +298,35 @@ all the same."
       (sinopia-ok (with-temp-buffer (insert-file-contents path) (buffer-string)))
     (sinopia-err (list 'file-missing path))))
 
-(defun sinopia-effect--run-live (command emit)
-  "Run COMMAND; what it prints is given to EMIT as it comes, as `say'.
-What a live command prints, on either of its outputs, is the story for who
-watches, never the output of the plan.  It is kept apart all the same: the
-result is as that of `sinopia-effect--run-process'."
+(defun sinopia-effect--run-process (_state command emit live)
+  "Run COMMAND, a list of strings, with no shell; no input but its secret, if any.
+The result is (ok OUTPUT) if it exits with zero, (err (exit CODE OUTPUT ERROR))
+if it does not, and (err CONDITION) if it could not be started.  What it printed
+is kept either way: a code that is not zero is not always a failure, and then
+the answer is in OUTPUT.  What it says on its standard error is the story, and
+is given to EMIT as it comes, as `say'; if it is LIVE, what it prints on its
+output is too.  The output of a command is never the output of the plan."
   (let ((errors (generate-new-buffer " sinopia-effect-errors" t))
         (argv (sinopia-effect--argv command)))
     (unwind-protect
         (with-temp-buffer
-          (let ((keep (lambda (_channel)
+          (let ((keep (lambda (shown)
                         (lambda (process text)
                           (with-current-buffer (process-buffer process) (insert text))
-                          (funcall emit 'say text)))))
+                          (when shown (funcall emit 'say text))))))
             (pcase (sinopia-try
                     (lambda ()
                       (let ((pipe (make-pipe-process
                                    :name "sinopia-effect-errors" :buffer errors :noquery t
-                                   :coding 'utf-8-unix :filter (funcall keep 'say)
+                                   :coding 'utf-8-unix :filter (funcall keep t)
                                    :sentinel #'ignore)))
                         (list (make-process
                                :name (car argv) :command argv :buffer (current-buffer)
                                :connection-type 'pipe :noquery t :coding 'utf-8-unix
-                               :stderr pipe :filter (funcall keep 'out) :sentinel #'ignore)
+                               :stderr pipe :filter (funcall keep live) :sentinel #'ignore)
                               pipe))))
               (`(ok (,process ,pipe))
+               ;; A secret goes by the pipe, never by a file.
                (pcase command
                  (`(input ,secret ,_) (process-send-string process (sinopia-secret-text secret))))
                (process-send-eof process)
@@ -329,33 +340,6 @@ result is as that of `sinopia-effect--run-process'."
               (failed failed))))
       (when (get-buffer-process errors) (delete-process (get-buffer-process errors)))
       (kill-buffer errors))))
-
-(defun sinopia-effect--run-process (_state command &optional emit)
-  "Run COMMAND, a list of strings, with no shell; no input but its secret, if any.
-The result is (ok OUTPUT) if it exits with zero, (err (exit CODE OUTPUT ERROR))
-if it does not, and (err CONDITION) if it could not be started.  What it printed
-is kept either way: a code that is not zero is not always a failure, and then
-the answer is in OUTPUT.  With EMIT the command is live: what it prints is
-given to EMIT as it comes, with `out' or `say' before it."
-  ;; A command fed with a secret goes by a pipe: `call-process-region' would put it in a file.
-  (pcase command
-    (`(input ,_ ,_) (sinopia-effect--run-live command (or emit #'ignore)))
-    (_ (if emit (sinopia-effect--run-live command emit) (sinopia-effect--run-whole command)))))
-
-(defun sinopia-effect--run-whole (argv)
-  "Run the command ARGV and give its result when it has finished."
-  (let ((errors (make-temp-file "sinopia-effect")))
-    (unwind-protect
-        (with-temp-buffer
-          (pcase (sinopia-try
-                  (lambda () (apply #'call-process (car argv) nil (list t errors) nil (cdr argv))))
-            ('(ok 0) (sinopia-ok (buffer-string)))
-            (`(ok ,code)
-             (sinopia-err (list 'exit code (buffer-string)
-                                (with-temp-buffer (insert-file-contents errors)
-                                                  (buffer-string)))))
-            (failed failed)))
-      (delete-file errors))))
 
 (defun sinopia-effect-perform (plan &optional emit)
   "Do PLAN to the world, from `default-directory': the list (OUT ERR CODE nil).
