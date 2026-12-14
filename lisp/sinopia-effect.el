@@ -143,7 +143,7 @@ Its error is always in it; its output if it told it.  A command that failed and
 did not tell its error tells it now, to EMIT: why it failed is never lost."
   (pcase-let ((`(,output . ,error) (sinopia-effect--printed result)))
     (when (and (eq (car result) 'err) (not (memq 'err told)) (not (string-empty-p error)))
-      (funcall emit 'say error))
+      (funcall emit 'tell error))
     (concat (if (memq 'out told) output "") error)))
 
 (defun sinopia-effect--fold (plan state read write run prompt emit)
@@ -153,10 +153,11 @@ result; WRITE takes the state, a path and a text and gives the new state; RUN
 takes the state, a command, EMIT and the streams the command tells as they
 come, and gives a result; what it tells is its to emit.  PROMPT takes the
 state and gives (RESULT . STATE): what a person answered to the question just
-said, and the state after.  EMIT is called with `out' or `say' and the text,
-as each is printed.  What a command tells goes with what the plan says, in the
-story: see `sinopia-effect-told'.  The plan that a reading goes on with comes
-before the rest; `exit' leaves the rest undone."
+said, and the state after.  EMIT is called with `out', `say' or `tell' and the
+text, as each is printed: `say' for what the plan says, `tell' for what a
+command tells.  Both are in ERR, as on a terminal: see `sinopia-effect-told'.
+The plan that a reading goes on with comes before the rest; `exit' leaves the
+rest undone."
   (named-let next ((plan plan) (out "") (err "") (state state))
     (pcase plan
       ('nil (list out err 0 state))
@@ -356,7 +357,7 @@ The result is (ok OUTPUT) if it exits with zero, (err (exit CODE OUTPUT ERROR))
 if it does not, and (err CONDITION) if it could not be started.  What it printed
 is kept either way: a code that is not zero is not always a failure, and then
 the answer is in OUTPUT.  What it says on its standard error is the story, and
-is given to EMIT as it comes, as `say', if TOLD has err; what it prints on its
+is given to EMIT as it comes, as `tell', if TOLD has err; what it prints on its
 output, if TOLD has out.  The output of a command is never that of the plan."
   (let ((errors (generate-new-buffer " sinopia-effect-errors" t))
         (argv (sinopia-effect--argv command)))
@@ -365,7 +366,7 @@ output, if TOLD has out.  The output of a command is never that of the plan."
           (let ((keep (lambda (shown)
                         (lambda (process text)
                           (with-current-buffer (process-buffer process) (insert text))
-                          (when shown (funcall emit 'say text))))))
+                          (when shown (funcall emit 'tell text))))))
             (pcase (sinopia-try
                     (lambda ()
                       (let ((pipe (make-pipe-process
@@ -408,8 +409,8 @@ script was given.  With no terminal, or nothing answered, it is (err no-person).
   "Do PLAN to the world, from `default-directory': the list (OUT ERR CODE nil).
 This is where files are read and written and commands are run, and only here.
 What the plan prints is in OUT and ERR; it is also given to EMIT as it comes,
-with `out' or `say' before it, so that what was printed before an error is not
-lost."
+with `out', `say' or `tell' before it, so that what was printed before an
+error is not lost."
   ;; ponytail: texts are UTF-8; bytes when a script needs them.
   (let ((coding-system-for-read 'utf-8-unix)
         (coding-system-for-write 'utf-8-unix))
@@ -435,13 +436,25 @@ the environment of the process: an alist from the names to the values."
   "The arguments of the script that `sinopia-script-run' is running.")
 
 (defun sinopia-script--print (channel text)
-  "Print TEXT on the standard output, or on the standard error if CHANNEL is `say'."
+  "Print TEXT on the standard output if CHANNEL is `out', else on the error."
   (let ((coding-system-for-write 'utf-8-unix))
-    (if (eq channel 'say)
+    (if (memq channel '(say tell))
         (princ text #'external-debugging-output)
       ;; Not `princ': into a pipe it would wait for the buffer to fill, and what a long
       ;; command prints would be seen when it ends.
       (send-string-to-terminal (encode-coding-string text 'utf-8-unix)))))
+
+(defun sinopia-script--emit (story)
+  "What prints what a plan prints, as it comes; what commands tell goes to STORY.
+STORY is a file, to which it is added, or nil for the standard error, as a shell
+does with 2>>STORY: where the story goes is the business of who starts the
+script, not of its plan, and it is not a change the plan makes to the world."
+  (if (not story) #'sinopia-script--print
+    (lambda (channel text)
+      (if (eq channel 'tell)
+          (let ((coding-system-for-write 'utf-8-unix))
+            (write-region text nil story t 'silent))
+        (sinopia-script--print channel text)))))
 
 (defun sinopia-script--leave (code err)
   "Print ERR on the standard error and leave Emacs with CODE."
@@ -451,22 +464,27 @@ the environment of the process: an alist from the names to the values."
 (defvar sinopia-script--loading nil
   "Whether `sinopia-script-load' is loading a script, only to have its functions.")
 
-(defun sinopia-script-main (plan)
+(defun sinopia-script-main (plan &optional story)
   "Run a script: PLAN takes the input and gives the plan to do.
-Emacs leaves with the code of the plan.  Under `sinopia-script-load' nothing is
-done."
+STORY, if given, takes the input too, and gives the file to which what
+commands tell goes, or nil for the standard error: see `sinopia-script--emit'.
+If anything was told there, its path is said last.  Emacs leaves with the code
+of the plan.  Under `sinopia-script-load' nothing is done."
   (unless sinopia-script--loading
-    (kill-emacs
-     (nth 2 (sinopia-effect-perform
-             (funcall plan (sinopia-script-input
-                            :argv sinopia-script-argv
-                            :cwd default-directory
-                            :env (seq-map (lambda (variable)
-                                            (let ((equals (string-search "=" variable)))
-                                              (cons (substring variable 0 equals)
-                                                    (and equals (substring variable (1+ equals))))))
-                                          process-environment)))
-             #'sinopia-script--print)))))
+    (let* ((input (sinopia-script-input
+                   :argv sinopia-script-argv
+                   :cwd default-directory
+                   :env (seq-map (lambda (variable)
+                                   (let ((equals (string-search "=" variable)))
+                                     (cons (substring variable 0 equals)
+                                           (and equals (substring variable (1+ equals))))))
+                                 process-environment)))
+           (file (and story (funcall story input))))
+      (when file (make-directory (file-name-directory (expand-file-name file)) t))
+      (let ((code (nth 2 (sinopia-effect-perform (funcall plan input) (sinopia-script--emit file)))))
+        (when (and file (file-exists-p file))
+          (sinopia-script--print 'say (format "story: %s\n" (abbreviate-file-name file))))
+        (kill-emacs code)))))
 
 (defun sinopia-script-load (file)
   "Load the script FILE without running it: its last line does nothing.
