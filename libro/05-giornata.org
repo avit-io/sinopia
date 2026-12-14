@@ -230,6 +230,39 @@ un valore serve, lo script lo prende di lì e lo dà con =out=.
 Per il resto è come =sinopia-effect-run=: un cambiamento, che
 =sinopia-effect-dry= dice invece di fare.
 
+* Che cosa racconta un comando
+
+Le due cose di prima sono il caso noto di una regola sola: un comando dice
+quali delle sue uscite sono racconto mentre arrivano.
+=(sinopia-effect-told FLUSSI COMANDO)= è il comando, con FLUSSI fra =out=
+ed =err=. Chi non lo dice racconta il suo errore standard; uno in diretta
+anche l'uscita.
+
+E una seconda regola, che vale comunque: un comando che fallisce racconta
+il suo errore standard, anche se aveva detto di tacerlo. Il perché di un
+fallimento non si perde.
+
+Così un comando che legge e fa rumore mentre lavora, come il recupero di
+un repository, tace finché va bene:
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (list (sinopia-effect-ask
+        (sinopia-effect-told nil '("git" "fetch"))
+        (lambda (esito)
+          (list (sinopia-effect-out (if (eq (car esito) 'ok) "aggiornato\n" "non aggiornato\n"))))))
+ '(:commands ((("git" "fetch") . (err (exit 128 "" "fatal: no remote\n"))))))
+#+end_src
+
+#+RESULTS:
+: ("non aggiornato
+: " "fatal: no remote
+: " 0 nil)
+
+E uno che legge ma è lungo, come i test, si fa vedere mentre va, con
+=(sinopia-effect-told '(out err) ...)=: resta una lettura, e il secco lo
+esegue.
+
 * Comandi in fila
 
 Uno script che cambia qualcosa di rado lo fa con un comando solo. Li vuole

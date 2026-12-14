@@ -55,6 +55,7 @@
   (read path k)                         ; K takes (ok TEXT) or (err REASON) and gives a plan
   (ask argv k)                          ; a command that only reads; K as for `run'
                                         ; ARGV, in all three, may be (input SECRET ARGV)
+                                        ; or (told STREAMS ARGV): see `sinopia-effect-told'
   (run argv k)                          ; K takes (ok OUTPUT) or (err REASON) and gives a plan
   (live argv k)                         ; as `run', and who watches sees what it prints, on stderr
   (exit code))
@@ -93,15 +94,34 @@
   (unless (sinopia-secret-p secret) (signal 'wrong-type-argument (list 'sinopia-secret-p secret)))
   (list 'input secret argv))
 
+;; What a command tells, as it comes, is one rule for all: (told STREAMS COMMAND) is COMMAND,
+;; of which STREAMS, some of (out err), are the story while it runs.  A command that does not
+;; say tells its error, and a `live' one its output too.  And a command that fails tells its
+;; error however it said: why it failed is never lost.
+
+(defun sinopia-effect-told (streams command)
+  "COMMAND, of which STREAMS, some of out and err, are told as they come."
+  (unless (and (listp streams) (seq-every-p (lambda (stream) (memq stream '(out err))) streams))
+    (signal 'wrong-type-argument (list 'sinopia-effect-streams streams)))
+  (list 'told streams command))
+
+(defun sinopia-effect--bare (command)
+  "COMMAND without what it tells: a list of arguments or (input SECRET ARGV)."
+  (pcase command (`(told ,_ ,inner) (sinopia-effect--bare inner)) (_ command)))
+
+(defun sinopia-effect--told (command default)
+  "The streams COMMAND tells as they come: what it says, or DEFAULT."
+  (pcase command (`(told ,streams ,_) streams) (_ default)))
+
 (defun sinopia-effect--argv (command)
-  "The arguments of COMMAND, a list of them or (input SECRET ARGV)."
-  (pcase command (`(input ,_ ,argv) argv) (_ command)))
+  "The arguments of COMMAND: a list of them, (input SECRET ARGV), (told STREAMS C)."
+  (pcase (sinopia-effect--bare command) (`(input ,_ ,argv) argv) (bare bare)))
 
 (defun sinopia-effect--show (command)
   "COMMAND as a line: its arguments, and what it is fed with, by its name."
-  (pcase command
+  (pcase (sinopia-effect--bare command)
     (`(input ,secret ,argv) (format "%s < %S" (sinopia-codec-show sinopia-argv argv) secret))
-    (_ (sinopia-codec-show sinopia-argv command))))
+    (bare (sinopia-codec-show sinopia-argv bare))))
 
 ;;;; The one eliminator, on a world given by three functions
 
@@ -113,16 +133,25 @@ One that could not be started printed nothing."
     (`(err (exit ,_ ,output ,error)) (cons output error))
     (_ '("" . ""))))
 
+(defun sinopia-effect--story (result told emit)
+  "The story of a command that gave RESULT and told TOLD as it came, for ERR.
+Its error is always in it; its output if it told it.  A command that failed and
+did not tell its error tells it now, to EMIT: why it failed is never lost."
+  (pcase-let ((`(,output . ,error) (sinopia-effect--printed result)))
+    (when (and (eq (car result) 'err) (not (memq 'err told)) (not (string-empty-p error)))
+      (funcall emit 'say error))
+    (concat (if (memq 'out told) output "") error)))
+
 (defun sinopia-effect--fold (plan state read write run emit)
   "Go through PLAN from STATE and give the list (OUT ERR CODE STATE).
 The world is three functions: READ takes the state and a path and gives a
 result; WRITE takes the state, a path and a text and gives the new state; RUN
-takes the state, a list of arguments, EMIT and whether the command is live,
-and gives a result; what the command prints to be seen is its to emit.  EMIT is
-called with `out' or `say' and the text, as each is printed.  What a command
-says on its standard error is the story, and goes with what the plan says; of
-a live one, what it prints on its output too.  The plan that a reading goes on
-with comes before the rest; `exit' leaves the rest undone."
+takes the state, a command, EMIT and the streams the command tells as they
+come, and gives a result; what it tells is its to emit.  EMIT is called with
+`out' or `say' and the text, as each is printed.  What a command tells goes
+with what the plan says, in the story: see `sinopia-effect-told'.  The plan
+that a reading goes on with comes before the rest; `exit' leaves the rest
+undone."
   (named-let next ((plan plan) (out "") (err "") (state state))
     (pcase plan
       ('nil (list out err 0 state))
@@ -139,18 +168,20 @@ with comes before the rest; `exit' leaves the rest undone."
       ;; function, `next' would no longer be a tail call, and a long plan would go as deep as
       ;; it is long.
       (`((ask ,argv ,k) . ,rest)
-       (let ((result (funcall run state argv emit nil)))
+       (let* ((told (sinopia-effect--told argv '(err)))
+              (result (funcall run state argv emit told)))
          (next (append (funcall k result) rest)
-               out (concat err (cdr (sinopia-effect--printed result))) state)))
+               out (concat err (sinopia-effect--story result told emit)) state)))
       (`((run ,argv ,k) . ,rest)
-       (let ((result (funcall run state argv emit nil)))
+       (let* ((told (sinopia-effect--told argv '(err)))
+              (result (funcall run state argv emit told)))
          (next (append (funcall k result) rest)
-               out (concat err (cdr (sinopia-effect--printed result))) state)))
+               out (concat err (sinopia-effect--story result told emit)) state)))
       (`((live ,argv ,k) . ,rest)
-       (let* ((result (funcall run state argv emit t))
-              (printed (sinopia-effect--printed result)))
+       (let* ((told (sinopia-effect--told argv '(out err)))
+              (result (funcall run state argv emit told)))
          (next (append (funcall k result) rest)
-               out (concat err (car printed) (cdr printed)) state)))
+               out (concat err (sinopia-effect--story result told emit)) state)))
       (`((exit ,code) . ,_) (list out err code state))
       (_ (signal 'wrong-type-argument (list 'sinopia-effect (car-safe plan)))))))
 
@@ -175,11 +206,11 @@ A world says the story of a command that failed: (ok OUTPUT) has none."
        (seq-sort-by #'car #'string<
                     (cons (cons path text)
                           (seq-remove (lambda (file) (equal (car file) path)) files))))
-     (lambda (_files command _emit _live)
+     (lambda (_files command _emit _told)
        ;; A command fed with a secret means what it does with the text: the world says it so.
-       (let* ((key (pcase command
+       (let* ((key (pcase (sinopia-effect--bare command)
                      (`(input ,secret ,argv) (list 'input (sinopia-secret-text secret) argv))
-                     (_ command)))
+                     (bare bare)))
               (answer (assoc key commands)))
          (if answer (cdr answer) (sinopia-err (list 'no-answer (sinopia-effect--argv command))))))
      #'ignore)))
@@ -298,14 +329,14 @@ all the same."
       (sinopia-ok (with-temp-buffer (insert-file-contents path) (buffer-string)))
     (sinopia-err (list 'file-missing path))))
 
-(defun sinopia-effect--run-process (_state command emit live)
+(defun sinopia-effect--run-process (_state command emit told)
   "Run COMMAND, a list of strings, with no shell; no input but its secret, if any.
 The result is (ok OUTPUT) if it exits with zero, (err (exit CODE OUTPUT ERROR))
 if it does not, and (err CONDITION) if it could not be started.  What it printed
 is kept either way: a code that is not zero is not always a failure, and then
 the answer is in OUTPUT.  What it says on its standard error is the story, and
-is given to EMIT as it comes, as `say'; if it is LIVE, what it prints on its
-output is too.  The output of a command is never the output of the plan."
+is given to EMIT as it comes, as `say', if TOLD has err; what it prints on its
+output, if TOLD has out.  The output of a command is never that of the plan."
   (let ((errors (generate-new-buffer " sinopia-effect-errors" t))
         (argv (sinopia-effect--argv command)))
     (unwind-protect
@@ -318,16 +349,16 @@ output is too.  The output of a command is never the output of the plan."
                     (lambda ()
                       (let ((pipe (make-pipe-process
                                    :name "sinopia-effect-errors" :buffer errors :noquery t
-                                   :coding 'utf-8-unix :filter (funcall keep t)
+                                   :coding 'utf-8-unix :filter (funcall keep (memq 'err told))
                                    :sentinel #'ignore)))
                         (list (make-process
                                :name (car argv) :command argv :buffer (current-buffer)
                                :connection-type 'pipe :noquery t :coding 'utf-8-unix
-                               :stderr pipe :filter (funcall keep live) :sentinel #'ignore)
+                               :stderr pipe :filter (funcall keep (memq 'out told)) :sentinel #'ignore)
                               pipe))))
               (`(ok (,process ,pipe))
                ;; A secret goes by the pipe, never by a file.
-               (pcase command
+               (pcase (sinopia-effect--bare command)
                  (`(input ,secret ,_) (process-send-string process (sinopia-secret-text secret))))
                (process-send-eof process)
                (while (process-live-p process) (accept-process-output process 1))

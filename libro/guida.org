@@ -374,7 +374,9 @@ Tre cose da tenere a mente mentre scrivi i tuoi:
   shell: un nome di file con uno spazio resta un argomento solo.
 - Di' che cosa fa il comando con il costruttore. Se legge soltanto,
   =sinopia-effect-ask=; se può cambiare qualcosa, =sinopia-effect-run=;
-  se è lungo e vuoi vederlo mentre stampa, =sinopia-effect-live=. Non lo
+  se è lungo e vuoi vederlo mentre stampa, =sinopia-effect-live=, o una
+  lettura con =sinopia-effect-told=; con =told= anche un comando che fa
+  rumore tace finché va bene. Non lo
   controlla nessuno: lo dici tu, una volta.
 - Un'opzione sbagliata, un file che manca, un comando che esce male sono
   valori, e hanno il loro ramo. Il codice d'uscita è un effetto come gli
