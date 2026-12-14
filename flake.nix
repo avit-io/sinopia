@@ -2,13 +2,13 @@
   description = "Sinopia: Emacs Lisp read by its introducers and eliminators, with laws as tests";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
-  # From bottega only Ocra: the palette, for the colours of the site. As source, without
+  # Ocra, the visual language of avit-io, for the colours of the site. As source, without
   # evaluating its flake.
-  inputs.bottega = { url = "github:avit-io/bottega"; flake = false; };
+  inputs.ocra = { url = "github:avit-io/ocra"; flake = false; };
 
-  outputs = { self, nixpkgs, bottega }:
+  outputs = { self, nixpkgs, ocra }:
     let
-      # ponytail: x86_64-linux only, like bottega and Intonaco; genAttrs over systems when needed.
+      # ponytail: x86_64-linux only, like Intonaco; genAttrs over systems when needed.
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; overlays = [ self.overlays.default ]; };
 
@@ -24,7 +24,7 @@
         } ''
         export HOME=$TMPDIR
         cp -r $src src && chmod -R u+w src && cd src
-        make site OCRA=${bottega}/lisp
+        make site OCRA=${ocra}/lisp
         cp -r _build/sinopia $out
       '';
     in
