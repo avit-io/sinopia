@@ -23,6 +23,8 @@
 ;; is the story too.  The standard output of a plan is only what it says with `out': its
 ;; values; the rest is the story, on the standard error.
 ;;
+;; A person is asked (`prompt') as a file is read: it is a reading, and changes nothing.
+;;
 ;; Since what changes the world is known by its constructor, a plan can be made into one that
 ;; changes nothing: `sinopia-effect-dry' says the first change instead of making it,
 ;; `sinopia-effect-reading' refuses it, and `sinopia-effect-predict' takes every change as
@@ -58,6 +60,8 @@
                                         ; or (told STREAMS ARGV): see `sinopia-effect-told'
   (run argv k)                          ; K takes (ok OUTPUT) or (err REASON) and gives a plan
   (live argv k)                         ; as `run', and who watches sees what it prints, on stderr
+  (prompt text k)                       ; a person is asked: TEXT on the terminal, K takes
+                                        ; (ok LINE) or (err no-person)
   (exit code))
 
 ;;;; Secrets, and commands fed with one
@@ -142,16 +146,17 @@ did not tell its error tells it now, to EMIT: why it failed is never lost."
       (funcall emit 'say error))
     (concat (if (memq 'out told) output "") error)))
 
-(defun sinopia-effect--fold (plan state read write run emit)
+(defun sinopia-effect--fold (plan state read write run prompt emit)
   "Go through PLAN from STATE and give the list (OUT ERR CODE STATE).
-The world is three functions: READ takes the state and a path and gives a
+The world is four functions: READ takes the state and a path and gives a
 result; WRITE takes the state, a path and a text and gives the new state; RUN
 takes the state, a command, EMIT and the streams the command tells as they
-come, and gives a result; what it tells is its to emit.  EMIT is called with
-`out' or `say' and the text, as each is printed.  What a command tells goes
-with what the plan says, in the story: see `sinopia-effect-told'.  The plan
-that a reading goes on with comes before the rest; `exit' leaves the rest
-undone."
+come, and gives a result; what it tells is its to emit.  PROMPT takes the
+state and gives (RESULT . STATE): what a person answered to the question just
+said, and the state after.  EMIT is called with `out' or `say' and the text,
+as each is printed.  What a command tells goes with what the plan says, in the
+story: see `sinopia-effect-told'.  The plan that a reading goes on with comes
+before the rest; `exit' leaves the rest undone."
   (named-let next ((plan plan) (out "") (err "") (state state))
     (pcase plan
       ('nil (list out err 0 state))
@@ -182,6 +187,11 @@ undone."
               (result (funcall run state argv emit told)))
          (next (append (funcall k result) rest)
                out (concat err (sinopia-effect--story result told emit)) state)))
+      ;; The question is said, as `say' says it; then the person answers.
+      (`((prompt ,text ,k) . ,rest)
+       (funcall emit 'say text)
+       (pcase-let ((`(,answer . ,state) (funcall prompt state)))
+         (next (append (funcall k answer) rest) out (concat err text) state)))
       (`((exit ,code) . ,_) (list out err code state))
       (_ (signal 'wrong-type-argument (list 'sinopia-effect (car-safe plan)))))))
 
@@ -194,26 +204,37 @@ files afterwards, sorted by path.  A file that is not there reads as
 \(err (file-missing PATH)), a command with no answer as (err (no-answer ARGV)).
 A command means its answer, and that what the answer says it printed on its
 standard error, and of a live one on its output too, is in ERR: the story.
-A world says the story of a command that failed: (ok OUTPUT) has none."
-  (let ((commands (plist-get world :commands)))
-    (sinopia-effect--fold
+A world says the story of a command that failed: (ok OUTPUT) has none.
+:person is the list of the lines a person answers, in order; past them, a
+question reads as (err no-person), as where no one is there to answer."
+  ;; The state is (FILES . ANSWERS): the files, and what the person has still to answer.
+  (pcase-let*
+      ((commands (plist-get world :commands))
+       (`(,out ,err ,code (,files . ,_))
+        (sinopia-effect--fold
      plan
-     (seq-sort-by #'car #'string< (plist-get world :files))
-     (lambda (files path)
+     (cons (seq-sort-by #'car #'string< (plist-get world :files)) (plist-get world :person))
+     (pcase-lambda (`(,files . ,_) path)
        (let ((file (assoc path files)))
          (if file (sinopia-ok (cdr file)) (sinopia-err (list 'file-missing path)))))
-     (lambda (files path text)
-       (seq-sort-by #'car #'string<
-                    (cons (cons path text)
-                          (seq-remove (lambda (file) (equal (car file) path)) files))))
-     (lambda (_files command _emit _told)
+     (pcase-lambda (`(,files . ,answers) path text)
+       (cons (seq-sort-by #'car #'string<
+                          (cons (cons path text)
+                                (seq-remove (lambda (file) (equal (car file) path)) files)))
+             answers))
+     (lambda (_state command _emit _told)
        ;; A command fed with a secret means what it does with the text: the world says it so.
        (let* ((key (pcase (sinopia-effect--bare command)
                      (`(input ,secret ,argv) (list 'input (sinopia-secret-text secret) argv))
                      (bare bare)))
               (answer (assoc key commands)))
          (if answer (cdr answer) (sinopia-err (list 'no-answer (sinopia-effect--argv command))))))
+     (lambda (state)
+       (pcase state
+         (`(,files ,answer . ,answers) (cons (sinopia-ok answer) (cons files answers)))
+         (_ (cons (sinopia-err 'no-person) state))))
      #'ignore)))
+    (list out err code files)))
 
 ;;;; Plans that change nothing
 
@@ -228,7 +249,7 @@ change: for nothing to follow at all, the plan of INSTEAD ends with `exit'."
            (tag (car-safe effect)))
       (cond ((null rest) (reverse done))
             ((memq tag '(write run live)) (append (reverse done) (funcall instead effect)))
-            ((memq tag '(read ask))
+            ((memq tag '(read ask prompt))
              (pcase-let ((`(,_ ,what ,k) effect))
                (next (cdr rest)
                      (cons (list tag what
@@ -285,7 +306,7 @@ it leaves with 1."
                            (cdr rest))
                    (cons (sinopia-effect-say (format "would %s\n" (sinopia-effect--words effect)))
                          done)))
-            ((memq tag '(read ask))
+            ((memq tag '(read ask prompt))
              (pcase-let ((`(,_ ,what ,k) effect))
                (next (cdr rest)
                      (cons (list tag what
@@ -372,6 +393,17 @@ output, if TOLD has out.  The output of a command is never that of the plan."
       (when (get-buffer-process errors) (delete-process (get-buffer-process errors)))
       (kill-buffer errors))))
 
+(defun sinopia-effect--ask-person (state)
+  "The line that the person at the terminal answers, as a result, and STATE.
+See `sinopia-effect-denote'.
+It is read from /dev/tty, not from the standard input, which may be what the
+script was given.  With no terminal, or nothing answered, it is (err no-person)."
+  (cons (pcase (sinopia-effect--run-process nil '("head" "-n" "1" "/dev/tty") #'ignore nil)
+          (`(ok ,line) (if (string-empty-p line) (sinopia-err 'no-person)
+                         (sinopia-ok (string-trim-right line "\n"))))
+          (_ (sinopia-err 'no-person)))
+        state))
+
 (defun sinopia-effect-perform (plan &optional emit)
   "Do PLAN to the world, from `default-directory': the list (OUT ERR CODE nil).
 This is where files are read and written and commands are run, and only here.
@@ -385,6 +417,7 @@ lost."
                           #'sinopia-effect--read-file
                           (lambda (_state path text) (write-region text nil path nil 'silent) nil)
                           #'sinopia-effect--run-process
+                          #'sinopia-effect--ask-person
                           (or emit #'ignore))))
 
 ;;;; A script
