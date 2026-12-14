@@ -447,8 +447,8 @@ intatto.
 #+end_src
 
 #+RESULTS:
-: ("would write da-fare.txt
-: " "" 0)
+: ("" "would write da-fare.txt
+: " 0)
 
 E i rami storti, che a mano non proveresti mai:
 

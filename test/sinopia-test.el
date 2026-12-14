@@ -442,7 +442,7 @@ Also in a narrowed buffer, and what is outside stays as it was."
     ;; Dry, the first is said and none is run.
     (should (equal (sinopia-effect-denote
                     (sinopia-effect-dry (sinopia-effect-run-each '(("a") ("b")) failed then)))
-                   '("would run a\n" "" 0 nil)))))
+                   '("" "would run a\n" 0 nil)))))
 
 (ert-deftest sinopia-effect-dry-and-reading-examples ()
   (let* ((show (lambda (read) (list (sinopia-effect-out (format "%S" read)))))
@@ -457,11 +457,11 @@ Also in a narrowed buffer, and what is outside stays as it was."
          (world '(:files (("a" . "A")) :commands ((("ls") . (ok "a\n"))))))
     ;; What is asked is done; the first change, inside what follows a reading, is said.
     (should (equal (sinopia-effect-denote (sinopia-effect-dry plan))
-                   '("12would run git push a\\ b\n" "" 0 nil)))
+                   '("12" "would run git push a\\ b\n" 0 nil)))
     (should (equal (sinopia-effect-denote (sinopia-effect-reading plan))
                    '("12" "refused, this only reads: run git push a\\ b\n" 1 nil)))
     (should (equal (sinopia-effect-denote (sinopia-effect-dry (list (sinopia-effect-write "a" ""))))
-                   '("would write a\n" "" 0 nil)))
+                   '("" "would write a\n" 0 nil)))
     ;; A plan that leaves before it changes anything means what it meant.
     (should (equal (sinopia-effect-denote (sinopia-effect-reading reads) world)
                    (sinopia-effect-denote reads world)))
@@ -503,28 +503,29 @@ Also in a narrowed buffer, and what is outside stays as it was."
   (let* ((show (lambda (read) (list (sinopia-effect-out (format "%S" read)))))
          (plan (list (sinopia-effect-run '("printf" "%s|" "a b" "'$HOME") show)
                      (sinopia-effect-run '("sh" "-c" "echo so far; echo no >&2; exit 3") show))))
-    ;; What a command printed before it left with a code is not lost.
+    ;; What a command printed before it left with a code is not lost; what it said on its
+    ;; standard error is the story.
     (should (equal (sinopia-effect-perform plan)
-                   '("(ok \"a b|'$HOME|\")(err (exit 3 \"so far\n\" \"no\n\"))" "" 0 nil)))
+                   '("(ok \"a b|'$HOME|\")(err (exit 3 \"so far\n\" \"no\n\"))" "no\n" 0 nil)))
     ;; The same plan, with the answers given: the meaning does not run anything.
     (should (equal (sinopia-effect-denote
                     plan '(:commands ((("printf" "%s|" "a b" "'$HOME") . (ok "a b|'$HOME|"))
                                       (("sh" "-c" "echo so far; echo no >&2; exit 3")
                                        . (err (exit 3 "so far\n" "no\n"))))))
-                   '("(ok \"a b|'$HOME|\")(err (exit 3 \"so far\n\" \"no\n\"))" "" 0 nil)))
+                   '("(ok \"a b|'$HOME|\")(err (exit 3 \"so far\n\" \"no\n\"))" "no\n" 0 nil)))
     (should (equal (car (read (car (sinopia-effect-perform
                                      (list (sinopia-effect-run '("sinopia-no-such-program") show))))))
                    'err))))
 
-(ert-deftest sinopia-effect-live-prints-as-the-plan ()
-  "A live command means: run it, and print what it printed."
+(ert-deftest sinopia-effect-live-is-watched ()
+  "A live command means: run it, and say what it printed: it is the story."
   (let* ((argv '("sh" "-c" "echo so far; echo no >&2; exit 3"))
          (show (lambda (read) (list (sinopia-effect-out (format "%S" read)))))
          (plan (list (sinopia-effect-out "1")
                      (sinopia-effect-live
                       argv (lambda (read) (list (sinopia-effect-say (symbol-name (car read))))))
                      (sinopia-effect-live '("printf" "2") #'ignore)))
-         (meant '("1so far\n2" "no\nerr" 0 nil))
+         (meant '("1" "so far\nno\nerr2" 0 nil))
          (seen (generate-new-buffer " sinopia-test-seen")))
     (should (equal (sinopia-effect-denote
                     plan `(:commands ((,argv . (err (exit 3 "so far\n" "no\n")))
@@ -540,7 +541,7 @@ Also in a narrowed buffer, and what is outside stays as it was."
     ;; It is a change: dry it is said, and held to reading it is refused.
     (should (equal (sinopia-effect-denote
                     (sinopia-effect-dry (list (sinopia-effect-live '("git" "push") show))))
-                   '("would run git push\n" "" 0 nil)))
+                   '("" "would run git push\n" 0 nil)))
     (should (equal (nth 2 (sinopia-effect-denote (sinopia-effect-reading plan))) 1))
     ;; One that cannot be started printed nothing, and is an error as it is for `run'.
     (should (equal (car (read (car (sinopia-effect-perform
@@ -672,7 +673,7 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
                         " (sinopia-script-input-env input)))) (sinopia-effect-run (list \"false\") #'ignore)"
                         " (sinopia-effect-exit 5)))))\n")))
     (should (equal (sinopia-test--giornata script) '(5 "è qui" "")))
-    (should (equal (sinopia-test--giornata script "--dry-run") '(0 "è quiwould run false\n" "")))))
+    (should (equal (sinopia-test--giornata script "--dry-run") '(0 "è qui" "would run false\n")))))
 
 (ert-deftest sinopia-giornata-makes-one-line-of-an-error ()
   (should (equal (sinopia-test--giornata ";;; -*- lexical-binding: t -*-\n(error \"boom\")\n")
@@ -702,14 +703,14 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
                              (("docker" "build" "shop:1.0") . (ok "step 1\n"))))))
     ;; What it gives is what it would give, after what it would do; nothing is built.
     (should (equal (sinopia-effect-denote (sinopia-effect-predict build) world)
-                   '("would run docker build shop\\:1.0\nshop:1.0" "" 0 nil)))
-    (should (equal (car (sinopia-effect-denote build world)) "step 1\nshop:1.0"))
+                   '("shop:1.0" "would run docker build shop\\:1.0\n" 0 nil)))
+    (should (equal (car (sinopia-effect-denote build world)) "shop:1.0"))
     (should (equal (sinopia-effect-denote (sinopia-effect-predict echo))
-                   '("would run push\n" "not predictable: it prints what a change printed\n" 1 nil)))
+                   '("" "would run push\nnot predictable: it prints what a change printed\n" 1 nil)))
     ;; A write is said and not made, and what follows it goes on.
     (should (equal (sinopia-effect-denote
                     (sinopia-effect-predict (list (sinopia-effect-write "a" "x") (sinopia-effect-out "on"))))
-                   '("would write a\non" "" 0 nil)))))
+                   '("on" "would write a\n" 0 nil)))))
 
 ;;;; Secrets
 
@@ -724,7 +725,7 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
     (should-not (string-search "TOKEN" (prin1-to-string plan)))
     ;; Dry, the command is said with what it is fed with, by name.
     (should (equal (sinopia-effect-denote (sinopia-effect-dry plan))
-                   '("would run docker login --password-stdin < (secret registry)\n" "" 0 nil)))
+                   '("" "would run docker login --password-stdin < (secret registry)\n" 0 nil)))
     ;; Its meaning is that of the command fed with it.
     (should (equal (car (sinopia-effect-denote
                          plan (list :commands
@@ -746,10 +747,10 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
                     (list (sinopia-effect-ask (sinopia-effect-input secret '("cat"))
                                               (lambda (read) (list (sinopia-effect-out (format "%S" read)))))))
                    '("(ok \"TOKEN\")" "" 0 nil)))
-    ;; Live, it is fed as well, and what the command prints is printed.
+    ;; Live, it is fed as well, and what the command prints is said.
     (should (equal (sinopia-effect-perform
                     (list (sinopia-effect-live (sinopia-effect-input secret '("wc" "-c")) #'ignore)))
-                   '("5\n" "" 0 nil)))))
+                   '("" "5\n" 0 nil)))))
 
 ;;;; Steps
 

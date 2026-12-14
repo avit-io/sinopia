@@ -148,7 +148,8 @@ dove scrivi il comando.
 Da quel momento ciò che cambia il mondo si riconosce dal costruttore:
 =write= e =run=. E un piano si può trasformare in uno che non cambia
 niente. =sinopia-effect-dry= fa le letture e le domande, e al primo
-cambiamento lo dice invece di farlo:
+cambiamento lo dice invece di farlo. Lo dice sull'errore standard: è
+racconto, non un valore dello script (vedi «In diretta», più sotto).
 
 #+begin_src emacs-lisp
 (sinopia-effect-denote
@@ -165,8 +166,8 @@ cambiamento lo dice invece di farlo:
 
 #+RESULTS:
 : ("pulito
-: would run git push origin un\\ ramo
-: " "" 0 nil)
+: " "would run git push origin un\\ ramo
+: " 0 nil)
 
 Si ferma lì, perché ciò che verrebbe dopo può dipendere dalla risposta
 di quel comando. =sinopia-effect-reading= è il fratello severo: tiene un
@@ -188,11 +189,21 @@ a un piano.
 
 Di un comando chiesto o eseguito l'uscita torna al piano, che ne fa ciò
 che vuole. Ma una compilazione dura minuti, e chi guarda vuole vederla
-scorrere. =sinopia-effect-live= esegue un comando la cui uscita è quella
-dello script: ciò che stampa si vede man mano.
+scorrere. =sinopia-effect-live= esegue un comando che chi guarda vede
+man mano, sull'errore standard.
+
+Perché lì, e non sull'uscita? Perché le due uscite di uno script non sono
+uguali. Sull'uscita standard va ciò che lo script /dà/: i suoi valori,
+quelli che un altro programma leggerà. Sull'errore standard va il
+/racconto/: ciò che succede, per chi guarda. La compilazione che scorre è
+racconto; il nome di ciò che ha costruito è un valore.
+
+L'errore standard di un comando è sempre racconto, anche di uno chiesto o
+eseguito: chi guarda lo vede mentre arriva. In diretta lo diventa anche
+l'uscita.
 
 Il significato non conosce il tempo. Un comando in diretta vuol dire:
-eseguilo, e stampa ciò che ha stampato.
+eseguilo, e racconta ciò che ha stampato, su tutte e due le sue uscite.
 
 #+begin_src emacs-lisp
 (sinopia-effect-denote
@@ -207,15 +218,17 @@ eseguilo, e stampa ciò che ha stampato.
 #+end_src
 
 #+RESULTS:
-: ("cc a.c
-: " "a.c:3: errore
+: ("" "cc a.c
+: a.c:3: errore
 : non compila
 : " 2 nil)
 
-L'uscita del comando è su =out=, il suo errore su =say=, e poi viene ciò
-che lo script ne dice. La risposta è quella di =sinopia-effect-run=, e
-come quello è un cambiamento: =sinopia-effect-dry= lo dice invece di
-farlo.
+Uscita ed errore del comando sono tutti e due su =say=, e poi viene ciò
+che lo script ne dice. La risposta intera la riceve la continuazione: se
+un valore serve, lo script lo prende di lì e lo dà con =out=.
+
+Per il resto è come =sinopia-effect-run=: un cambiamento, che
+=sinopia-effect-dry= dice invece di fare.
 
 * Comandi in fila
 
@@ -230,8 +243,8 @@ fallisce, e il piano con cui proseguire se riescono tutti.
   '(("git" "add" "nota.txt") ("git" "commit" "-m" "una nota") ("git" "push"))
   (lambda (comando motivo)
     (pcase motivo
-      (`(exit ,codice ,_ ,errore)
-       (list (sinopia-effect-say (format "%s: %d, %s" (string-join comando " ") codice errore))
+      (`(exit ,codice . ,_)
+       (list (sinopia-effect-say (format "%s: %d\n" (string-join comando " ") codice))
              (sinopia-effect-exit 1)))))
   (list (sinopia-effect-out "spinto\n")))
  '(:commands ((("git" "add" "nota.txt") . (ok ""))
@@ -239,8 +252,13 @@ fallisce, e il piano con cui proseguire se riescono tutti.
 #+end_src
 
 #+RESULTS:
-: ("" "git commit -m una nota: 1, niente da registrare
+: ("" "niente da registrare
+: git commit -m una nota: 1
 : " 1 nil)
+
+Ciò che il comando ha detto sul suo errore standard è già racconto: chi
+guarda l'ha visto mentre arrivava. Lo script non lo ripete; dice quale
+comando, e con che codice.
 
 Il terzo comando non ha una risposta nel mondo finto, e non serve: non è
 mai stato eseguito.
@@ -296,8 +314,8 @@ riga sua: se l'opzione c'è, il piano passa da =sinopia-effect-dry=.
 #+RESULTS:
 : (("" "" 0 (("a" . "ciao
 : ") ("b" . "ciao
-: "))) ("would write b
-: " "" 0 (("a" . "ciao
+: "))) ("" "would write b
+: " 0 (("a" . "ciao
 : "))))
 
 L'ingresso porta anche l'ambiente del processo, =sinopia-script-input-env=:
