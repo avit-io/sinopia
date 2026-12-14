@@ -223,7 +223,7 @@ eseguilo, e racconta ciò che ha stampato, su tutte e due le sue uscite.
 : non compila
 : " 2 nil)
 
-Uscita ed errore del comando sono tutti e due su =say=, e poi viene ciò
+Uscita ed errore del comando sono tutti e due racconto, =tell=, e poi viene ciò
 che lo script ne dice. La risposta intera la riceve la continuazione: se
 un valore serve, lo script lo prende di lì e lo dà con =out=.
 
@@ -289,6 +289,31 @@ un repository, tace finché va bene:
 E uno che legge ma è lungo, come i test, si fa vedere mentre va, con
 =(sinopia-effect-told '(out err) ...)=: resta una lettura, e il secco lo
 esegue.
+
+* Dove va il racconto
+
+Lo script dice qualcosa a chi guarda con =say=; un comando racconta ciò
+che stampa. Sono due voci diverse, e a chi guarda arrivano come due cose
+diverse: =say= per ciò che dice il piano, =tell= per ciò che racconta un
+comando. Nel significato stanno tutte e due nell'errore standard, in
+ordine, come su un terminale.
+
+Dove vada il racconto non lo decide il piano: lo decide chi fa partire lo
+script, come in una shell =2>>file=. =sinopia-script-main= prende, dopo il
+piano, una seconda funzione dell'ingresso, che dà il file a cui va il
+racconto, o =nil= per l'errore standard:
+
+#+begin_example
+(sinopia-script-main #'saluta-piano
+                     (lambda (_ingresso) "~/.cache/saluta/una.log"))
+#+end_example
+
+Così a video resta ciò che dice il piano, e il racconto intero, con il
+perché di un fallimento, è nel file; se ci è finito qualcosa, l'ultima
+riga a video ne dà il percorso. Non è un cambiamento del mondo fatto dal
+piano: un piano di sola lettura resta tale. Un piano che vuole far
+vedere a chi guarda perché un comando è fallito, ora che il racconto è
+altrove, lo dice lui, con =say=: lo ha, nella risposta del comando.
 
 * Comandi in fila
 

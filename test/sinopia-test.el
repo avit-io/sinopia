@@ -661,7 +661,7 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
     ;; Done: the progress of the quiet one is not seen; the failure is, all of it.
     (should (equal (sinopia-effect-perform
                     plan (lambda (channel text)
-                           (when (eq channel 'say) (with-current-buffer seen (insert text)))))
+                           (when (eq channel 'tell) (with-current-buffer seen (insert text)))))
                    meant))
     (should (equal (with-current-buffer seen (buffer-string)) "seen\nprogress\nwhy\n"))
     (kill-buffer seen)
@@ -676,6 +676,27 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
                   (lambda (channel text) (setcar seen (cons (list channel text) (car seen)))))))
     (should (equal result '("ac" "b" 0 nil)))
     (should (equal (reverse (car seen)) '((out "a") (say "b") (out "c"))))))
+
+(ert-deftest sinopia-giornata-sends-the-story-where-it-is-told ()
+  "What commands tell goes where who starts the script says; what the plan says stays."
+  (let* ((directory (make-temp-file "sinopia-test-story" t))
+         (story (expand-file-name "calls/one.log" directory))
+         (script (lambda (where)
+                   (format (concat "#!/usr/bin/env giornata\n;;; -*- lexical-binding: t -*-\n"
+                                   "(sinopia-script-main (lambda (_) (list (sinopia-effect-say \"tree\\n\")"
+                                   " (sinopia-effect-ask '(\"sh\" \"-c\" \"echo noise >&2; echo v\")"
+                                   " (lambda (asked) (list (sinopia-effect-out (cadr asked)))))))"
+                                   " (lambda (_) %S))\n")
+                           where))))
+    (unwind-protect
+        (progn
+          ;; Nowhere said: on the standard error, as a shell.
+          (should (equal (sinopia-test--giornata (funcall script nil)) '(0 "v\n" "tree\nnoise\n")))
+          ;; A file: the story is there, and its path is said last.
+          (should (equal (sinopia-test--giornata (funcall script story))
+                         (list 0 "v\n" (format "tree\nstory: %s\n" (abbreviate-file-name story)))))
+          (should (equal (with-temp-buffer (insert-file-contents story) (buffer-string)) "noise\n")))
+      (delete-directory directory t))))
 
 (ert-deftest sinopia-giornata-reads-its-standard-input-when-it-asks ()
   "The standard input is a file with a path: given, it is read to its end; none, it is empty."
