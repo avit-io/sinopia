@@ -703,7 +703,7 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
                              (("docker" "build" "shop:1.0") . (ok "step 1\n"))))))
     ;; What it gives is what it would give, after what it would do; nothing is built.
     (should (equal (sinopia-effect-denote (sinopia-effect-predict build) world)
-                   '("shop:1.0" "would run docker build shop\\:1.0\n" 0 nil)))
+                   '("shop:1.0" "would run docker build shop:1.0\n" 0 nil)))
     (should (equal (car (sinopia-effect-denote build world)) "shop:1.0"))
     (should (equal (sinopia-effect-denote (sinopia-effect-predict echo))
                    '("" "would run push\nnot predictable: it prints what a change printed\n" 1 nil)))
