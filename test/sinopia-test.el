@@ -633,6 +633,32 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
     (should (string-prefix-p "said\n" err))
     (should (equal (length (split-string err "\n" t)) 2))))
 
+(ert-deftest sinopia-effect-a-command-tells-what-it-says-and-why-it-failed ()
+  "A command tells, as they come, the streams it says; one that fails tells its error anyway."
+  (let* ((noisy '("sh" "-c" "echo progress >&2; echo value"))
+         (broken '("sh" "-c" "echo progress >&2; echo why >&2; exit 2"))
+         (keep (lambda (read) (list (sinopia-effect-out (or (cadr read) "-")))))
+         (plan (list (sinopia-effect-ask (sinopia-effect-told nil noisy) keep)
+                     (sinopia-effect-ask (sinopia-effect-told '(out err) '("printf" "seen\n")) #'ignore)
+                     (sinopia-effect-ask (sinopia-effect-told nil broken) #'ignore)))
+         (meant '("value\n" "seen\nprogress\nwhy\n" 0 nil))
+         (seen (generate-new-buffer " sinopia-test-seen")))
+    (should (equal (sinopia-effect-denote
+                    plan `(:commands ((,noisy . (ok "value\n"))
+                                      (("printf" "seen\n") . (ok "seen\n"))
+                                      (,broken . (err (exit 2 "" "progress\nwhy\n"))))))
+                   meant))
+    ;; Done: the progress of the quiet one is not seen; the failure is, all of it.
+    (should (equal (sinopia-effect-perform
+                    plan (lambda (channel text)
+                           (when (eq channel 'say) (with-current-buffer seen (insert text)))))
+                   meant))
+    (should (equal (with-current-buffer seen (buffer-string)) "seen\nprogress\nwhy\n"))
+    (kill-buffer seen)
+    ;; Told is said, not run: a dry run shows the command, and a world answers it by its words.
+    (should (equal (sinopia-effect--show (sinopia-effect-told nil '("ls" "-1"))) "ls -1"))
+    (should-error (sinopia-effect-told '(stdout) '("ls")))))
+
 (ert-deftest sinopia-effect-perform-gives-what-is-printed-as-it-comes ()
   (let* ((seen (list nil))
          (result (sinopia-effect-perform
