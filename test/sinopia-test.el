@@ -471,6 +471,16 @@ Also in a narrowed buffer, and what is outside stays as it was."
     (should (equal (length (car (sinopia-effect-denote (make-list 20000 (sinopia-effect-out "x")))))
                    20000))))
 
+(ert-deftest sinopia-effect-a-person-is-asked ()
+  "The question is in the story; the answers come from the world, in order."
+  (let* ((show (lambda (answer) (list (sinopia-effect-out (format "%S" answer)))))
+         (plan (list (sinopia-effect-prompt "go? " show) (sinopia-effect-prompt "sure? " show))))
+    (should (equal (sinopia-effect-denote plan '(:person ("y")))
+                   '("(ok \"y\")(err no-person)" "go? sure? " 0 nil)))
+    ;; It is a reading: a plan held to reading asks all the same.
+    (should (equal (sinopia-effect-denote (sinopia-effect-reading plan) '(:person ("y" "n")))
+                   '("(ok \"y\")(ok \"n\")" "go? sure? " 0 nil)))))
+
 (ert-deftest sinopia-effect-perform-asks-as-it-runs ()
   (should (equal (sinopia-effect-perform
                   (list (sinopia-effect-ask '("printf" "a")

@@ -230,6 +230,33 @@ un valore serve, lo script lo prende di lì e lo dà con =out=.
 Per il resto è come =sinopia-effect-run=: un cambiamento, che
 =sinopia-effect-dry= dice invece di fare.
 
+* Chiedere a una persona
+
+=sinopia-effect-prompt= fa una domanda a chi è al terminale: la domanda
+va sull'errore standard, come il racconto, e la risposta, una riga, la
+riceve la continuazione. Si legge da =/dev/tty=, non dall'ingresso
+standard, che può essere ciò che lo script ha ricevuto. Senza un
+terminale, o senza risposta, è =(err no-person)=.
+
+È una lettura: non cambia il mondo, e un piano tenuto alla lettura chiede
+come sempre. Nel significato le risposte le dà il mondo, in ordine, con
+=:person=.
+
+#+begin_src emacs-lisp
+(sinopia-effect-denote
+ (list (sinopia-effect-prompt
+        "pubblico? [y/N] "
+        (lambda (risposta)
+          (pcase risposta
+            (`(ok "y") (list (sinopia-effect-out "pubblicato\n")))
+            (_ (list (sinopia-effect-say "lascio stare\n") (sinopia-effect-exit 2)))))))
+ '(:person ("y")))
+#+end_src
+
+#+RESULTS:
+: ("pubblicato
+: " "pubblico? [y/N] " 0 nil)
+
 * Che cosa racconta un comando
 
 Le due cose di prima sono il caso noto di una regola sola: un comando dice
