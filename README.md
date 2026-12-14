@@ -54,7 +54,7 @@ Serve Emacs 30.1 o più recente, e nient'altro. La CI lo prova su Emacs 31.1 (ni
 make test       # le leggi, come test di ERT
 make compile    # nessun avviso passa
 make libro      # rivaluta gli esempi del libro
-make site       # il libro come sito, in _build/sinopia (i colori sono di ../bottega)
+make site       # il libro come sito, in _build/sinopia (i colori sono di ../ocra)
 nix flake check # tutto, da zero
 ```
 
