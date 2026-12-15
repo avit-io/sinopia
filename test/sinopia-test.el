@@ -769,6 +769,27 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
                     (sinopia-effect-predict (list (sinopia-effect-write "a" "x") (sinopia-effect-out "on"))))
                    '("on" "would write a\n" 0 nil)))))
 
+(ert-deftest sinopia-effect-predict-reads-what-it-wrote ()
+  "What a plan prints of a file it wrote is the same, predicted and done."
+  (let ((show (lambda (path) (sinopia-effect-read
+                              path (pcase-lambda (`(ok ,text)) (list (sinopia-effect-out text))))))
+        (world '(:files (("a" . "old") ("b" . "b")))))
+    (dolist (plan (list (list (sinopia-effect-write "a" "new") (funcall show "a"))
+                        (list (sinopia-effect-write "a" "new") (sinopia-effect-write "a" "newer")
+                              (funcall show "b") (funcall show "a"))
+                        ;; Written in the answer of a reading, read after it.
+                        (list (sinopia-effect-read "a" (lambda (_) (list (sinopia-effect-write "a" "new"))))
+                              (funcall show "a"))))
+      (should (equal (car (sinopia-effect-denote (sinopia-effect-predict plan) world))
+                     (car (sinopia-effect-denote plan world)))))))
+
+(ert-deftest sinopia-a-story-is-read-only-by-its-owner ()
+  (let ((file (make-temp-name (expand-file-name "sinopia-story" temporary-file-directory))))
+    (unwind-protect
+        (progn (funcall (sinopia-script--emit file) 'tell "told\n")
+               (should (equal (file-modes file) #o600)))
+      (delete-file file))))
+
 ;;;; Secrets
 
 (ert-deftest sinopia-secret-is-printed-as-its-name ()

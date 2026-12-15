@@ -287,7 +287,7 @@ What it reads and asks, it does: that is how it knows what it would change."
 (defconst sinopia-effect--predicted "\0predicted\0"
   "What a change answers in `sinopia-effect-predict': a text no command prints.")
 
-(defun sinopia-effect-predict (plan)
+(defun sinopia-effect-predict (plan &optional written)
   "PLAN read as its prediction: its changes are taken as made, and not made.
 What it reads and asks, it does.  Each change is said, as `sinopia-effect-dry'
 says it, on the standard error, and not made: after a `write' the plan goes
@@ -295,29 +295,35 @@ on, after a `run' or a `live' it goes on as if the command had succeeded.  So
 what the plan prints on its standard output is what it would print, if what
 follows a change depends on whether it succeeded and not on what it printed.
 A plan that prints what a change printed is not predictable: that is said, and
-it leaves with 1."
+it leaves with 1.
+A file that the plan wrote reads as it wrote it: WRITTEN, an alist from paths to
+texts, has those written so far.  A command sees the files as they are."
   ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--fold'.
-  (named-let next ((rest plan) (done nil))
+  (named-let next ((rest plan) (done nil) (written written))
     (let* ((effect (car rest))
-           (tag (car-safe effect)))
+           (tag (car-safe effect))
+           (known (and (eq tag 'read) (assoc (nth 1 effect) written))))
       (cond ((null rest) (reverse done))
             ((memq tag '(write run live))
              (next (append (and (not (eq tag 'write))
                                 (funcall (nth 2 effect) (sinopia-ok sinopia-effect--predicted)))
                            (cdr rest))
                    (cons (sinopia-effect-say (format "would %s\n" (sinopia-effect--words effect)))
-                         done)))
+                         done)
+                   (if (eq tag 'write) (cons (cons (nth 1 effect) (nth 2 effect)) written) written)))
+            (known (next (append (funcall (nth 2 effect) (sinopia-ok (cdr known))) (cdr rest)) done written))
             ((memq tag '(read ask prompt))
-             (pcase-let ((`(,_ ,what ,k) effect))
-               (next (cdr rest)
-                     (cons (list tag what
-                                 (lambda (result) (sinopia-effect-predict (funcall k result))))
-                           done))))
+             ;; What comes after goes inside: it reads what the answer makes the plan write.
+             (pcase-let ((`(,_ ,what ,k) effect) (after (cdr rest)))
+               (reverse (cons (list tag what
+                                    (lambda (result)
+                                      (sinopia-effect-predict (append (funcall k result) after) written)))
+                              done))))
             ((and (memq tag '(out say)) (string-search sinopia-effect--predicted (cadr effect)))
              (append (reverse done)
                      (list (sinopia-effect-say "not predictable: it prints what a change printed\n")
                            (sinopia-effect-exit 1))))
-            (t (next (cdr rest) (cons effect done)))))))
+            (t (next (cdr rest) (cons effect done) written))))))
 
 ;;;; Commands in a row
 
@@ -453,7 +459,8 @@ script, not of its plan, and it is not a change the plan makes to the world."
     (lambda (channel text)
       (if (eq channel 'tell)
           (let ((coding-system-for-write 'utf-8-unix))
-            (write-region text nil story t 'silent))
+            ;; What commands tell may be what only who started the script may see.
+            (with-file-modes #o600 (write-region text nil story t 'silent)))
         (sinopia-script--print channel text)))))
 
 (defun sinopia-script--leave (code err)
