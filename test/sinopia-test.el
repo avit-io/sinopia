@@ -199,6 +199,12 @@ it, it breaks.  Out says so; the other laws see only numbers."
     (should (equal (condition-case condition (sinopia-flags-parse sinopia-test--flags '("--c"))
                      (sinopia-flags-error (error-message-string condition)))
                    "Unknown option: \"--c\""))
+    ;; One that may be given more than once keeps them all, in order; and is shown as it is read.
+    (let ((spec '((at values "where") (b value "one"))))
+      (should (equal (sinopia-flags-parse spec '("--at=x=1" "--b" "2" "--at" "y=2" "--b=3" "t"))
+                     '(((at . "x=1") (at . "y=2") (b . "3")) ("t"))))
+      (should (equal (sinopia-flags-show '(((at . "x=1") (at . "y=2")) nil)) '("--at=x=1" "--at=y=2")))
+      (should (equal (car (sinopia-try (lambda () (sinopia-flags-parse spec '("--at"))))) 'err)))
     (should (equal (sinopia-flags-show '(((a . t) (b . "2")) ("x"))) '("--a" "--b=2" "--" "x")))
     (should (equal (sinopia-flags-usage sinopia-test--flags "  ")
                    "  --a  all of them\n  --b=VALUE  where to\n"))

@@ -155,9 +155,11 @@ and a text that does not end with a newline is not read.")
 (defun sinopia-flags-parse (spec argv)
   "Read the list of arguments ARGV as SPEC says: the list (OPTIONS ARGUMENTS).
 SPEC is a list of (NAME KIND DOC): NAME is a symbol, and KIND is `flag' for
---NAME or `value' for --NAME=VALUE and --NAME VALUE.  OPTIONS is an alist from
-the names given to t or to the value, in the order of SPEC; of one given twice
-the last stays.  ARGUMENTS are the others, in their order; after -- all are.
+--NAME, `value' for --NAME=VALUE and --NAME VALUE, or `values' for the same,
+where each one given counts.  OPTIONS is an alist from the names given to t or
+to the value, in the order of SPEC; of one given twice the last stays, but
+those of `values' all do, in their order.  ARGUMENTS are the others, in their
+order; after -- all are.
 An option that SPEC does not have signals `sinopia-flags-unknown', a flag with
 a value `sinopia-flags-no-value', a value that is not there
 `sinopia-flags-wants-value': each with the option, and each a
@@ -165,7 +167,10 @@ a value `sinopia-flags-no-value', a value that is not there
   (named-let next ((rest argv) (options nil) (arguments nil))
     (pcase rest
       ((or 'nil `("--" . ,_))
-       (list (seq-keep (lambda (entry) (assq (car entry) options)) spec)
+       (list (seq-mapcat (lambda (entry)
+                           (let ((given (seq-filter (lambda (option) (eq (car option) (car entry))) options)))
+                             (if (eq (nth 1 entry) 'values) (reverse given) (seq-take given 1))))
+                         spec)
              (append (reverse arguments) (cdr rest))))
       (`(,(and argument (pred (string-prefix-p "--"))) . ,more)
        (pcase-let* ((equals (string-search "=" argument))
@@ -175,10 +180,10 @@ a value `sinopia-flags-no-value', a value that is not there
                     (`(,_ ,kind . ,_) (assq name spec)))
          (cond ((and (eq kind 'flag) (not value)) (next more (cons (cons name t) options) arguments))
                ((eq kind 'flag) (signal 'sinopia-flags-no-value (list option)))
-               ((and (eq kind 'value) value) (next more (cons (cons name value) options) arguments))
-               ((and (eq kind 'value) more)
+               ((and (memq kind '(value values)) value) (next more (cons (cons name value) options) arguments))
+               ((and (memq kind '(value values)) more)
                 (next (cdr more) (cons (cons name (car more)) options) arguments))
-               ((eq kind 'value) (signal 'sinopia-flags-wants-value (list option)))
+               ((memq kind '(value values)) (signal 'sinopia-flags-wants-value (list option)))
                (t (signal 'sinopia-flags-unknown (list option))))))
       (`(,argument . ,more) (next more options (cons argument arguments))))))
 
@@ -194,7 +199,7 @@ The options first, each as one argument, then -- and the others if there are."
 (defun sinopia-flags-usage (spec &optional indent)
   "The lines that tell the options of SPEC, each after INDENT."
   (mapconcat (pcase-lambda (`(,name ,kind ,doc))
-               (format "%s--%s%s  %s\n" (or indent "") name (if (eq kind 'value) "=VALUE" "") doc))
+               (format "%s--%s%s  %s\n" (or indent "") name (if (eq kind 'flag) "" "=VALUE") doc))
              spec))
 
 (defun sinopia-flags-codec (name spec)
