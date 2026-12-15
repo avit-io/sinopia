@@ -360,6 +360,9 @@ Le opzioni di uno script si leggono da una specifica, che è un dato:
 #+RESULTS:
 : (((dry-run . t) (verso . "qui")) ("a" "--b"))
 
+Di un'opzione data due volte resta l'ultima; se la specifica la dice
+=values= invece di =value=, restano tutte, in ordine.
+
 Un'opzione che la specifica non ha è un errore, e l'errore porta
 l'opzione: non una frase da stampare, un valore da cui si esce. Che cosa
 dire a chi ha sbagliato lo sceglie lo script, nella sua lingua.
