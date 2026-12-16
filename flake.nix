@@ -54,6 +54,8 @@
       lib.giornata = pkgs: { name, script, runtimeInputs ? [ ], runtimeEnv ? { }, loadPath ? [ ] }:
         pkgs.writeShellApplication {
           inherit name runtimeInputs runtimeEnv;
+          # A value of runtimeEnv may hold quotes, as JSON does: it is exported, never expanded.
+          excludeShellChecks = [ "SC2089" "SC2090" ];
           text = ''
             exec ${self.lib.emacs pkgs}/bin/emacs -Q --batch ${pkgs.lib.concatMapStringsSep " " (dir: "-L ${dir}") loadPath} \
               -l sinopia-effect -f sinopia-script-run -- ${script} "$@"
@@ -76,6 +78,26 @@
 
       checks.${system} = {
         inherit site;
+
+        # A value of runtimeEnv reaches the script as it is, quotes too.
+        giornata-env =
+          let
+            said = ''{"a": "b c", "d": "it's"}'';
+            script = self.lib.giornata pkgs {
+              name = "said";
+              runtimeEnv.SAID = said;
+              script = pkgs.writeText "said.el" ''
+                ;;; -*- lexical-binding: t -*-
+                (sinopia-script-main
+                 (lambda (input) (list (sinopia-effect-out (cdr (assoc "SAID" (sinopia-script-input-env input)))))))
+              '';
+            };
+          in
+          pkgs.runCommand "sinopia-test-giornata-env" { inherit said; } ''
+            export HOME=$TMPDIR
+            test "$(${script}/bin/said)" = "$said"
+            touch $out
+          '';
 
         # No warning is let through, the laws as tests, and the book's examples evaluated again.
         lisp = pkgs.runCommand "sinopia-test-lisp"
