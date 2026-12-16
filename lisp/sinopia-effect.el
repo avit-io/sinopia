@@ -385,10 +385,13 @@ output, if TOLD has out.  The output of a command is never that of the plan."
                                :stderr pipe :filter (funcall keep (memq 'out told)) :sentinel #'ignore)
                               pipe))))
               (`(ok (,process ,pipe))
-               ;; A secret goes by the pipe, never by a file.
-               (pcase (sinopia-effect--bare command)
-                 (`(input ,secret ,_) (process-send-string process (sinopia-secret-text secret))))
-               (process-send-eof process)
+               ;; A command may end before its input is sent or closed, and then Emacs signals:
+               ;; that is no failure, its code says how it went.
+               (ignore-errors
+                 ;; A secret goes by the pipe, never by a file.
+                 (pcase (sinopia-effect--bare command)
+                   (`(input ,secret ,_) (process-send-string process (sinopia-secret-text secret))))
+                 (process-send-eof process))
                (while (process-live-p process) (accept-process-output process 1))
                (while (accept-process-output process 0))
                (while (accept-process-output pipe))
