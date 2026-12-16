@@ -514,6 +514,18 @@ Also in a narrowed buffer, and what is outside stays as it was."
                    "(ok \"a\n\")(err (no-answer (\"git\" \"status\")))"))
     (should-error (sinopia-effect-denote '((sing "la"))))))
 
+(ert-deftest sinopia-effect-perform-takes-a-command-that-ends-first ()
+  "A command that is over before its input is closed gives what it printed all the same."
+  (let ((close (symbol-function 'process-send-eof)))
+    (cl-letf (((symbol-function 'process-send-eof)
+               (lambda (process)
+                 (while (process-live-p process) (accept-process-output process 0.01))
+                 (funcall close process))))
+      (should (equal (sinopia-effect-perform
+                      (list (sinopia-effect-ask '("echo" "hi")
+                                                (lambda (result) (list (sinopia-effect-out (format "%S" result)))))))
+                     '("(ok \"hi\n\")" "" 0 nil))))))
+
 (ert-deftest sinopia-effect-perform-runs-a-command-without-a-shell ()
   "The arguments are a list: a space, a quote and a dollar arrive as they are."
   (let* ((show (lambda (read) (list (sinopia-effect-out (format "%S" read)))))
