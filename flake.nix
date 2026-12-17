@@ -133,6 +133,22 @@
           touch $out
         '';
 
+        # A person answers at the terminal, while the standard input is of the script; where
+        # there is no terminal, no one is there.
+        person = pkgs.runCommand "sinopia-test-person"
+          { nativeBuildInputs = [ self.packages.${system}.giornata pkgs.util-linux ]; } ''
+          export HOME=$TMPDIR
+          cat > ask.el <<'EOF'
+          ;;; -*- lexical-binding: t -*-
+          (sinopia-script-main
+           (lambda (_)
+             (list (sinopia-effect-prompt "go? " (lambda (answer) (list (sinopia-effect-out (format "%S" answer))))))))
+          EOF
+          echo sì | script -qec "echo data | giornata ask.el" /dev/null | grep -F '(ok "sì")'
+          setsid giornata ask.el < /dev/null | grep -F '(err no-person)'
+          touch $out
+        '';
+
         # A script as a program: it finds the programs it was given, and the library beside it.
         app = pkgs.runCommand "sinopia-test-app"
           {

@@ -403,15 +403,26 @@ output, if TOLD has out.  The output of a command is never that of the plan."
       (when (get-buffer-process errors) (delete-process (get-buffer-process errors)))
       (kill-buffer errors))))
 
+(defun sinopia-effect--terminal-line ()
+  "The next line of /dev/tty, with its newline; an error if there is no terminal.
+Emacs reads it itself, a byte at a time, for the line has no length to ask for:
+a command could not, it is started in a session of its own, without terminal."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (while (not (eq (char-before) ?\n))
+      (when (equal (cadr (insert-file-contents-literally "/dev/tty" nil nil 1)) 0)
+        (signal 'end-of-file nil))
+      (goto-char (point-max)))
+    (decode-coding-string (buffer-string) 'utf-8-unix)))
+
 (defun sinopia-effect--ask-person (state)
   "The line that the person at the terminal answers, as a result, and STATE.
 See `sinopia-effect-denote'.
 It is read from /dev/tty, not from the standard input, which may be what the
 script was given.  With no terminal, or nothing answered, it is (err no-person)."
-  (cons (pcase (sinopia-effect--run-process nil '("head" "-n" "1" "/dev/tty") #'ignore nil)
-          (`(ok ,line) (if (string-empty-p line) (sinopia-err 'no-person)
-                         (sinopia-ok (string-trim-right line "\n"))))
-          (_ (sinopia-err 'no-person)))
+  (cons (condition-case nil
+            (sinopia-ok (string-trim-right (sinopia-effect--terminal-line) "\n"))
+          (error (sinopia-err 'no-person)))
         state))
 
 (defun sinopia-effect-perform (plan &optional emit)
