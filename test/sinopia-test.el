@@ -398,6 +398,92 @@ Also in a narrowed buffer, and what is outside stays as it was."
                 (equal (sinopia-test--perform-in-a-directory plan)
                        (sinopia-effect-denote plan)))))
 
+(defun sinopia-test--denote-later (plan &optional world)
+  "What PLAN gives with the eliminator that does not wait, in the meaning of WORLD.
+The world answers at once, so the answer is here when the call is over."
+  (pcase-let* ((`(,state ,read ,write ,run ,prompt) (sinopia-effect--meaning world))
+               (`(,out ,err ,code (,files . ,_))
+                (catch 'sinopia-test-over
+                  (sinopia-effect--fold-later
+                   plan state read write
+                   (lambda (state command emit told then)
+                     (funcall then (funcall run state command emit told)))
+                   (lambda (state then) (funcall then (funcall prompt state)))
+                   #'ignore (lambda () t)
+                   (lambda (result) (throw 'sinopia-test-over result))))))
+    (list out err code files)))
+
+(sinopia-law-ert
+ (sinopia-law 'sinopia-effect-later-means-the-same
+              "Not waiting means what waiting means."
+              (list (sinopia-test--gen-plan))
+              (lambda (plan)
+                (equal (sinopia-test--denote-later plan) (sinopia-effect-denote plan)))))
+
+(defvar-local sinopia-test--over nil
+  "What a plan done later gave, in a list, once it is over.")
+
+(defun sinopia-test--later (plan &optional prompt)
+  "Do PLAN with `sinopia-effect-perform-later', PROMPT its, and wait for the end."
+  (with-temp-buffer
+    (let ((box (current-buffer)))
+      (sinopia-effect-perform-later
+       plan (lambda (result) (with-current-buffer box (setq-local sinopia-test--over (list result))))
+       nil prompt)
+      (with-timeout (10 (error "The plan is not over"))
+        (while (not sinopia-test--over) (accept-process-output nil 0.05)))
+      (car sinopia-test--over))))
+
+(sinopia-law-ert
+ (sinopia-law 'sinopia-effect-perform-later-is-faithful
+              "Performing later does to an empty directory what the meaning does to no files."
+              (list (sinopia-test--gen-plan))
+              (lambda (plan)
+                (equal (cl-letf (((symbol-function 'sinopia-effect-perform)
+                                  (lambda (plan &optional _emit) (sinopia-test--later plan))))
+                         (sinopia-test--perform-in-a-directory plan))
+                       (sinopia-effect-denote plan)))))
+
+(ert-deftest sinopia-effect-later-examples ()
+  "Commands and a person, with the eliminator that does not wait."
+  (let* ((show (lambda (read) (list (sinopia-effect-out (format "%S" read)))))
+         (plan (list (sinopia-effect-run '("printf" "%s|" "a b" "'$HOME") show)
+                     (sinopia-effect-run '("sh" "-c" "echo so far; echo no >&2; exit 3") show)
+                     (sinopia-effect-run '("sinopia-no-such-program") (lambda (_) nil))
+                     (sinopia-effect-prompt "go? " show)))
+         (expected '("(ok \"a b|'$HOME|\")(err (exit 3 \"so far\n\" \"no\n\"))(ok \"y\")"
+                     "no\ngo? " 0 nil)))
+    (should (equal (sinopia-test--later
+                    plan (lambda (then) (run-at-time 0.05 nil then (sinopia-ok "y"))))
+                   expected))
+    ;; The meaning, with the same answers, says the same.
+    (should (equal (sinopia-test--denote-later
+                    plan '(:commands ((("printf" "%s|" "a b" "'$HOME") . (ok "a b|'$HOME|"))
+                                      (("sh" "-c" "echo so far; echo no >&2; exit 3")
+                                       . (err (exit 3 "so far\n" "no\n")))
+                                      (("sinopia-no-such-program") . (err gone)))
+                           :person ("y")))
+                   expected))
+    ;; With no one to ask, nobody answers.
+    (should (equal (car (sinopia-test--later (list (sinopia-effect-prompt "go? " show))))
+                   "(err no-person)"))))
+
+(ert-deftest sinopia-effect-perform-later-does-not-wait-and-stops ()
+  "Emacs is free while a command runs; killing the buffer of the plan stops it."
+  (with-temp-buffer
+    (let* ((box (current-buffer))
+           (plan (list (sinopia-effect-run '("sleep" "30") (lambda (_) nil))
+                       (sinopia-effect-out "never")))
+           (work (sinopia-effect-perform-later
+                  plan (lambda (result)
+                         (with-current-buffer box (setq-local sinopia-test--over (list result)))))))
+      (should (buffer-live-p work))
+      (should-not sinopia-test--over)
+      (kill-buffer work)
+      (with-timeout (5 (error "The plan did not stop"))
+        (while (not sinopia-test--over) (accept-process-output nil 0.05)))
+      (should (equal (seq-take (car sinopia-test--over) 3) '("" "" 130))))))
+
 (seq-do
  #'sinopia-law-ert
  (list
