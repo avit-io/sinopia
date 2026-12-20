@@ -25,6 +25,10 @@
 ;;
 ;; A person is asked (`prompt') as a file is read: it is a reading, and changes nothing.
 ;;
+;; Inside Emacs a plan must not stop Emacs while a command runs: `sinopia-effect-perform-later'
+;; does it without waiting, and gives its answer to a function when it is over.  Its law is the
+;; same: it does to the disk what the meaning does to the alist.
+;;
 ;; Since what changes the world is known by its constructor, a plan can be made into one that
 ;; changes nothing: `sinopia-effect-dry' says the first change instead of making it,
 ;; `sinopia-effect-reading' refuses it, and `sinopia-effect-predict' takes every change as
@@ -196,6 +200,41 @@ rest undone."
       (`((exit ,code) . ,_) (list out err code state))
       (_ (signal 'wrong-type-argument (list 'sinopia-effect (car-safe plan)))))))
 
+(defun sinopia-effect--fold-later (plan state read write run prompt emit alive then)
+  "Go through PLAN from STATE as `sinopia-effect--fold', and give THEN the list.
+That is (OUT ERR CODE STATE).  Nothing waits: RUN and PROMPT take, last, the
+function their answer goes to, when it comes.  READ, WRITE and EMIT are as
+there.  Before each effect ALIVE is asked: if it says nil the plan is stopped,
+and its code is 130."
+  ;; Not one with `sinopia-effect--fold': a world that answers at once makes here each command
+  ;; a call deeper, and there a long plan goes round a loop.
+  (named-let next ((plan plan) (out "") (err "") (state state))
+    (pcase plan
+      ((guard (not (funcall alive))) (funcall then (list out err 130 state)))
+      ('nil (funcall then (list out err 0 state)))
+      (`((out ,text) . ,rest)
+       (funcall emit 'out text)
+       (next rest (concat out text) err state))
+      (`((say ,text) . ,rest)
+       (funcall emit 'say text)
+       (next rest out (concat err text) state))
+      (`((write ,path ,text) . ,rest) (next rest out err (funcall write state path text)))
+      (`((read ,path ,k) . ,rest)
+       (next (append (funcall k (funcall read state path)) rest) out err state))
+      (`((,(and kind (or 'ask 'run 'live)) ,argv ,k) . ,rest)
+       (let ((told (sinopia-effect--told argv (if (eq kind 'live) '(out err) '(err)))))
+         (funcall run state argv emit told
+                  (lambda (result)
+                    (next (append (funcall k result) rest)
+                          out (concat err (sinopia-effect--story result told emit)) state)))))
+      (`((prompt ,text ,k) . ,rest)
+       (funcall emit 'say text)
+       (funcall prompt state
+                (pcase-lambda (`(,answer . ,state))
+                  (next (append (funcall k answer) rest) out (concat err text) state))))
+      (`((exit ,code) . ,_) (funcall then (list out err code state)))
+      (_ (signal 'wrong-type-argument (list 'sinopia-effect (car-safe plan)))))))
+
 (defun sinopia-effect-denote (plan &optional world)
   "What PLAN means in WORLD: the list (OUT ERR CODE FILES).  Nothing is touched.
 WORLD is a plist: :files is an alist from paths to texts, and :commands an alist
@@ -208,12 +247,17 @@ standard error, and of a live one on its output too, is in ERR: the story.
 A world says the story of a command that failed: (ok OUTPUT) has none.
 :person is the list of the lines a person answers, in order; past them, a
 question reads as (err no-person), as where no one is there to answer."
+  (pcase-let ((`(,out ,err ,code (,files . ,_))
+               (apply #'sinopia-effect--fold plan
+                      (append (sinopia-effect--meaning world) (list #'ignore)))))
+    (list out err code files)))
+
+(defun sinopia-effect--meaning (world)
+  "WORLD, as `sinopia-effect-denote' takes it, as a state and four functions.
+The list (STATE READ WRITE RUN PROMPT), as `sinopia-effect--fold' takes them."
   ;; The state is (FILES . ANSWERS): the files, and what the person has still to answer.
-  (pcase-let*
-      ((commands (plist-get world :commands))
-       (`(,out ,err ,code (,files . ,_))
-        (sinopia-effect--fold
-     plan
+  (let ((commands (plist-get world :commands)))
+    (list
      (cons (seq-sort-by #'car #'string< (plist-get world :files)) (plist-get world :person))
      (pcase-lambda (`(,files . ,_) path)
        (let ((file (assoc path files)))
@@ -233,9 +277,7 @@ question reads as (err no-person), as where no one is there to answer."
      (lambda (state)
        (pcase state
          (`(,files ,answer . ,answers) (cons (sinopia-ok answer) (cons files answers)))
-         (_ (cons (sinopia-err 'no-person) state))))
-     #'ignore)))
-    (list out err code files)))
+         (_ (cons (sinopia-err 'no-person) state)))))))
 
 ;;;; Plans that change nothing
 
@@ -365,43 +407,82 @@ is kept either way: a code that is not zero is not always a failure, and then
 the answer is in OUTPUT.  What it says on its standard error is the story, and
 is given to EMIT as it comes, as `tell', if TOLD has err; what it prints on its
 output, if TOLD has out.  The output of a command is never that of the plan."
-  (let ((errors (generate-new-buffer " sinopia-effect-errors" t))
-        (argv (sinopia-effect--argv command)))
+  (let ((errors (generate-new-buffer " sinopia-effect-errors" t)))
     (unwind-protect
         (with-temp-buffer
-          (let ((keep (lambda (shown)
-                        (lambda (process text)
-                          (with-current-buffer (process-buffer process) (insert text))
-                          (when shown (funcall emit 'tell text))))))
-            (pcase (sinopia-try
-                    (lambda ()
-                      (let ((pipe (make-pipe-process
-                                   :name "sinopia-effect-errors" :buffer errors :noquery t
-                                   :coding 'utf-8-unix :filter (funcall keep (memq 'err told))
-                                   :sentinel #'ignore)))
-                        (list (make-process
-                               :name (car argv) :command argv :buffer (current-buffer)
-                               :connection-type 'pipe :noquery t :coding 'utf-8-unix
-                               :stderr pipe :filter (funcall keep (memq 'out told)) :sentinel #'ignore)
-                              pipe))))
-              (`(ok (,process ,pipe))
-               ;; A command may end before its input is sent or closed, and then Emacs signals:
-               ;; that is no failure, its code says how it went.
-               (ignore-errors
-                 ;; A secret goes by the pipe, never by a file.
-                 (pcase (sinopia-effect--bare command)
-                   (`(input ,secret ,_) (process-send-string process (sinopia-secret-text secret))))
-                 (process-send-eof process))
-               (while (process-live-p process) (accept-process-output process 1))
-               (while (accept-process-output process 0))
-               (while (accept-process-output pipe))
-               (if (equal (process-exit-status process) 0)
-                   (sinopia-ok (buffer-string))
-                 (sinopia-err (list 'exit (process-exit-status process) (buffer-string)
-                                    (with-current-buffer errors (buffer-string))))))
-              (failed failed))))
+          (pcase (sinopia-effect--start command emit told (current-buffer) errors)
+            (`(ok (,process ,pipe))
+             (while (process-live-p process) (accept-process-output process 1))
+             (sinopia-effect--ended process pipe errors))
+            (failed failed)))
       (when (get-buffer-process errors) (delete-process (get-buffer-process errors)))
       (kill-buffer errors))))
+
+(defun sinopia-effect--start (command emit told output errors)
+  "Start COMMAND, as `sinopia-effect--run-process' says, and do not wait for it.
+What it prints goes to the buffer OUTPUT, what it says to the buffer ERRORS, and
+to EMIT as there.  The result is (ok (PROCESS PIPE)), PIPE the one of its
+error, or (err CONDITION) if it could not be started."
+  (let ((argv (sinopia-effect--argv command))
+        (keep (lambda (shown)
+                (lambda (process text)
+                  (with-current-buffer (process-buffer process) (insert text))
+                  (when shown (funcall emit 'tell text))))))
+    (pcase (sinopia-try
+            (lambda ()
+              (let ((pipe (make-pipe-process
+                           :name "sinopia-effect-errors" :buffer errors :noquery t
+                           :coding 'utf-8-unix :filter (funcall keep (memq 'err told))
+                           :sentinel #'ignore)))
+                (list (make-process
+                       :name (car argv) :command argv :buffer output
+                       :connection-type 'pipe :noquery t :coding 'utf-8-unix
+                       :stderr pipe :filter (funcall keep (memq 'out told)) :sentinel #'ignore)
+                      pipe))))
+      ((and `(ok (,process ,_)) started)
+       ;; A command may end before its input is sent or closed, and then Emacs signals:
+       ;; that is no failure, its code says how it went.
+       (ignore-errors
+         ;; A secret goes by the pipe, never by a file.
+         (pcase (sinopia-effect--bare command)
+           (`(input ,secret ,_) (process-send-string process (sinopia-secret-text secret))))
+         (process-send-eof process))
+       started)
+      (failed failed))))
+
+(defun sinopia-effect--ended (process pipe errors)
+  "The result of PROCESS, which is over, as `sinopia-effect--run-process' gives it.
+What it and PIPE have still to say is read first; ERRORS is the buffer of PIPE."
+  (while (accept-process-output process 0))
+  (while (accept-process-output pipe))
+  (let ((output (with-current-buffer (process-buffer process) (buffer-string))))
+    (if (equal (process-exit-status process) 0)
+        (sinopia-ok output)
+      (sinopia-err (list 'exit (process-exit-status process) output
+                         (with-current-buffer errors (buffer-string)))))))
+
+(defun sinopia-effect--run-later (work command emit told then)
+  "Start COMMAND for the plan WORK stands for, and give THEN its result when over.
+The result is the one of `sinopia-effect--run-process'.  The process is marked
+with WORK, so that killing WORK kills it."
+  (let ((output (generate-new-buffer " sinopia-effect-output" t))
+        (errors (generate-new-buffer " sinopia-effect-errors" t))
+        (clean (lambda (output errors)
+                 (when (get-buffer-process errors) (delete-process (get-buffer-process errors)))
+                 (kill-buffer output)
+                 (kill-buffer errors))))
+    (pcase (sinopia-effect--start command emit told output errors)
+      (`(ok (,process ,pipe))
+       (process-put process 'sinopia-effect-work work)
+       (set-process-sentinel process
+                             (lambda (process _change)
+                               (unless (process-live-p process)
+                                 (let ((result (sinopia-effect--ended process pipe errors)))
+                                   (funcall clean output errors)
+                                   (funcall then result))))))
+      (failed
+       (funcall clean output errors)
+       (funcall then failed)))))
 
 (defun sinopia-effect--terminal-line ()
   "The next line of /dev/tty, with its newline; an error if there is no terminal.
@@ -440,6 +521,55 @@ error is not lost."
                           #'sinopia-effect--run-process
                           #'sinopia-effect--ask-person
                           (or emit #'ignore))))
+
+(defvar-local sinopia-effect--stopped nil
+  "Non-nil in the buffer of a plan done later once it is being killed.")
+
+(defun sinopia-effect-perform-later (plan then &optional emit prompt)
+  "Do PLAN as `sinopia-effect-perform' does, without waiting; give its buffer.
+When the plan is over THEN is called with (OUT ERR CODE nil).  A command goes
+on when it ends, and Emacs is free meanwhile: this is the eliminator for a plan
+inside Emacs, where a person works while it runs.  EMIT is as there.  PROMPT,
+if given, takes the function the answer of the person goes to, (ok LINE) or
+\(err REASON); without it nobody answers, (err no-person).  The plan is done
+from `default-directory' as it is now.  Killing the buffer stops the plan: the
+command that runs is killed, nothing more is done, and the code is 130."
+  ;; Its hooks run: killing it is how the plan is stopped.
+  (let ((work (generate-new-buffer " sinopia-effect-work")))
+    (with-current-buffer work
+      (add-hook 'kill-buffer-hook
+                (lambda ()
+                  ;; The command killed ends while the buffer still lives: it says no more.
+                  (setq-local sinopia-effect--stopped t)
+                  (seq-do #'delete-process
+                          (seq-filter (lambda (process)
+                                        (eq (process-get process 'sinopia-effect-work) work))
+                                      (process-list))))
+                nil t))
+    ;; In WORK, whose directory is the one of now: a command ends later, in another buffer.
+    (with-current-buffer work
+      (sinopia-effect--fold-later
+       plan nil
+       (lambda (_state path)
+         (with-current-buffer work
+           (let ((coding-system-for-read 'utf-8-unix)) (sinopia-effect--read-file nil path))))
+       (lambda (_state path text)
+         (with-current-buffer work
+           (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil path nil 'silent)))
+         nil)
+       (lambda (_state command emit told then)
+         (with-current-buffer work (sinopia-effect--run-later work command emit told then)))
+       (lambda (state then)
+         (if prompt
+             (funcall prompt (lambda (answer) (funcall then (cons answer state))))
+           (funcall then (cons (sinopia-err 'no-person) state))))
+       (or emit #'ignore)
+       (lambda () (and (buffer-live-p work)
+                       (not (buffer-local-value 'sinopia-effect--stopped work))))
+       (lambda (result)
+         (when (buffer-live-p work) (kill-buffer work))
+         (funcall then result))))
+    work))
 
 ;;;; A script
 
