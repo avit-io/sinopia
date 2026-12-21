@@ -50,6 +50,88 @@
   (let ((gen (sinopia-gen-list (sinopia-gen-any))))
     (should (equal (sinopia-gen-run gen 42 9) (sinopia-gen-run gen 42 9)))))
 
+;; What a generator makes of parts: the parts say nothing of one another.  Otherwise some cases
+;; never come, and a law that is false on them is green.
+
+(defun sinopia-test--rarest (pair n m)
+  "How often the rarest of the N by M pairs comes, of a hundred times it should.
+PAIR generates a list of two numbers, below N and below M."
+  (let ((counts (seq-group-by #'identity
+                              (seq-map (lambda (seed)
+                                         (pcase-let ((`(,a ,b) (sinopia-gen-run pair seed 16)))
+                                           (+ (* a m) b)))
+                                       (number-sequence 0 (1- (* 100 n m)))))))
+    (if (< (length counts) (* n m))
+        0
+      (seq-min (seq-map (lambda (group) (length (cdr group))) counts)))))
+
+(defun sinopia-test--below (n)
+  "A generator of the numbers below N."
+  (sinopia-gen-element (number-sequence 0 (1- n))))
+
+(defun sinopia-test--rare-pairs (pair)
+  "Where a pair is rare, or never comes: each (N M APART).
+PAIR takes them and gives the generator: two numbers, below N and below M, of
+parts that are APART."
+  (seq-mapcat (pcase-lambda (`(,n ,m))
+                (seq-keep (lambda (apart)
+                            (and (< (sinopia-test--rarest (funcall pair n m apart) n m) 50)
+                                 (list n m apart)))
+                          '(1 2 3)))
+              '((2 2) (2 8) (4 4) (3 5) (4 6))))
+
+(ert-deftest sinopia-gen-tuple-gives-every-pair ()
+  "Of two parts of a tuple, near or far, every pair comes, and none is rare."
+  (should (equal (sinopia-test--rare-pairs
+                  (lambda (n m apart)
+                    (sinopia-gen-map (lambda (parts) (list (car parts) (nth apart parts)))
+                                     (sinopia-gen-tuple (cons (sinopia-test--below n)
+                                                              (make-list 3 (sinopia-test--below m)))))))
+                 nil)))
+
+(ert-deftest sinopia-gen-list-gives-every-pair ()
+  "Of two elements of a list, near or far, every pair comes, and none is rare."
+  (should (equal (sinopia-test--rare-pairs
+                  (lambda (n m apart)
+                    (let ((all (sinopia-gen-list (sinopia-test--below (* n m)))))
+                      ;; A list that is long enough: it is asked of the elements, not of the length.
+                      (lambda (seed size)
+                        (named-let next ((k 0))
+                          (let ((some (sinopia-gen-run all (+ (* seed 1000) k) size)))
+                            (if (> (length some) apart)
+                                (list (% (car some) n) (% (nth apart some) m))
+                              (next (1+ k)))))))))
+                 nil)))
+
+(ert-deftest sinopia-gen-bind-gives-every-pair ()
+  "Of what a generator gives and what comes of it, every pair comes, and none is rare."
+  (should (equal (sinopia-test--rare-pairs
+                  (lambda (n m _)
+                    (sinopia-gen-bind (sinopia-test--below n)
+                                      (lambda (a) (sinopia-gen-map (lambda (b) (list a b))
+                                                                   (sinopia-test--below m))))))
+                 nil)))
+
+(ert-deftest sinopia-gen-one-of-gives-every-pair ()
+  "Of which generator is taken and what it gives, every pair comes, and none is rare."
+  (should (equal (sinopia-test--rare-pairs
+                  (lambda (n m _)
+                    (sinopia-gen-one-of
+                     (seq-map (lambda (a) (sinopia-gen-map (lambda (b) (list a b))
+                                                           (sinopia-test--below m)))
+                              (number-sequence 0 (1- n))))))
+                 nil)))
+
+(ert-deftest sinopia-law-cases-are-not-the-same ()
+  "The first cases of a law too: no seed gives itself, which would give one case for all parts."
+  (let* ((seen nil)
+         (law (sinopia-law 'any "Nothing."
+                           (make-list 4 (sinopia-test--below 1000))
+                           (lambda (&rest parts) (setq seen (cons parts seen)) t))))
+    (sinopia-law-check law)
+    (should (equal (length (seq-uniq seen)) 100))
+    (should (seq-every-p (lambda (parts) (> (length (seq-uniq parts)) 1)) seen))))
+
 ;;;; Cards: the tests are the laws
 
 (seq-do #'sinopia-law-ert (seq-mapcat #'sinopia-card-laws sinopia-cards))

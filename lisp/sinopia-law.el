@@ -22,19 +22,27 @@
 
 ;;;; Generators: Gen A = seed, size -> A
 
-(defun sinopia-gen--step (seed)
-  "The seed after SEED: a step of a linear congruential generator, on 60 bits."
-  (logand (+ (* seed 6364136223846793005) 1442695040888963407)
-          (1- (ash 1 60))))
+(defun sinopia-gen--mix (seed)
+  "SEED with its bits mixed, on 60 bits: near seeds give far ones.
+It is a step of splitmix64, by Sebastiano Vigna, on fewer bits: a sum, and then
+a shift folded on itself and a product, twice, and a shift.  Each can be undone,
+so no two seeds give the same."
+  (let* ((mask (1- (ash 1 60)))
+         (sum (logand (+ seed #x9e3779b97f4a7c15) mask))
+         (one (logand (* (logxor sum (ash sum -30)) #xbf58476d1ce4e5b9) mask))
+         (two (logand (* (logxor one (ash one -27)) #x94d049bb133111eb) mask)))
+    (logxor two (ash two -31))))
 
 (defun sinopia-gen--next (seed k)
   "A new seed from SEED, the K-th of those it gives.
-Two steps with K added in between, so that near seeds do not give the same ones."
-  (sinopia-gen--step (+ (sinopia-gen--step seed) k)))
+They say nothing of one another.  Mixed they have to be: with a sum and a
+product alone they would be a constant apart, and what is generated from one
+would say what is generated from the next."
+  (sinopia-gen--mix (+ (sinopia-gen--mix seed) k)))
 
 (defun sinopia-gen--below (seed n)
   "A number from zero up to N excluded, chosen by SEED."
-  (% (ash (sinopia-gen--next seed 0) -24) n))
+  (% (sinopia-gen--next seed 0) n))
 
 (defun sinopia-gen-run (gen seed size)
   "The value that GEN generates for SEED at SIZE."
