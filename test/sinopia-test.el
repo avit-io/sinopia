@@ -744,11 +744,13 @@ The world answers at once, so the answer is here when the call is over."
   (pcase-let* ((`(,state ,read ,write ,run ,prompt) (sinopia-effect--meaning world))
                (`(,out ,err ,code (,files . ,_))
                 (catch 'sinopia-test-over
-                  (sinopia-effect--fold-later
+                  (sinopia-effect--loop
                    plan state read write
+                   ;; By the function, and nil: as a world that answers later, but at once.
                    (lambda (state command emit told then)
-                     (funcall then (funcall run state command emit told)))
-                   (lambda (state then) (funcall then (funcall prompt state)))
+                     (funcall then (funcall run state command emit told))
+                     nil)
+                   (lambda (state then) (funcall then (funcall prompt state)) nil)
                    #'ignore (lambda () t)
                    (lambda (result) (throw 'sinopia-test-over result))))))
     (list out err code files)))

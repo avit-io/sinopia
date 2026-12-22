@@ -229,54 +229,71 @@ rest undone.  What is not an effect is refused."
              (list 'on (append (funcall k answer) rest) "" text state))))
     (_ (signal 'wrong-type-argument (list 'sinopia-effect (car-safe plan))))))
 
-(defun sinopia-effect--fold (plan state read write run prompt emit)
-  "Go through PLAN from STATE and give the list (OUT ERR CODE STATE).
-The world is four functions: READ takes the state and a path and gives a
-result; WRITE takes the state, a path and a text and gives the new state; RUN
-takes the state, a command, EMIT and the streams the command tells as they
-come, and gives a result; what it tells is its to emit.  PROMPT takes the
-state and gives (RESULT . STATE): what a person answered to the question just
-said, and the state after.  EMIT is called with `out', `say' or `tell' and the
-text, as each is printed: `say' for what the plan says, `tell' for what a
-command tells.  Both are in ERR, as on a terminal: see `sinopia-effect-told'.
-What each effect does is in `sinopia-effect--step'."
+(defun sinopia-effect--answered (step run prompt emit later)
+  "STEP; or, if STEP asks the world and it answers at once, how the plan goes on.
+If the answer is to come it is (waiting): it will go to LATER of the GO of STEP.
+RUN and PROMPT are as in `sinopia-effect--loop'."
+  (pcase step
+    (`(command ,state ,command ,told ,go)
+     (pcase (funcall run state command emit told (funcall later go))
+       (`(now ,result) (funcall go result))
+       (_ '(waiting))))
+    (`(person ,state ,go)
+     (pcase (funcall prompt state (funcall later go))
+       (`(now ,answered) (funcall go answered))
+       (_ '(waiting))))
+    (_ step)))
+
+(defun sinopia-effect--loop (plan state read write run prompt emit alive then)
+  "Go through PLAN from STATE, and give THEN the list (OUT ERR CODE STATE).
+This is the one eliminator of a plan: what waits for a command and what does
+not are this loop, in two worlds.  What each effect does is in
+`sinopia-effect--step'.
+The world is four functions.  READ takes the state and a path and gives a
+result; WRITE takes the state, a path and a text and gives the new state.  RUN
+takes the state, a command, EMIT, the streams the command tells as they come
+and, last, the function its result goes to; what it tells is its to emit.
+PROMPT takes the state and the function that (RESULT . STATE) goes to: what a
+person answered to the question just said, and the state after.  RUN and
+PROMPT answer in one of two ways: at once, and then they give (now ANSWER) and
+do not call the function; or later, and then they give anything else and call
+the function when the answer comes.
+EMIT is called with `out', `say' or `tell' and the text, as each is printed:
+`say' for what the plan says, `tell' for what a command tells.  Both are in
+ERR, as on a terminal: see `sinopia-effect-told'.
+Before each effect ALIVE is asked: if it says nil the plan is stopped, and its
+code is 130.  If the plan ends without having waited for an answer, what THEN
+gives is what this gives."
   ;; `cond' around `next', so that it is a tail call, or a long plan would go as deep as it is
   ;; long: `pcase' may put what its clauses share in a function.
   (named-let next ((plan plan) (out "") (err "") (state state))
-    (let* ((step (sinopia-effect--step plan state read write emit))
-           (step (pcase step
-                   (`(command ,state ,command ,told ,go)
-                    (funcall go (funcall run state command emit told)))
-                   (`(person ,state ,go) (funcall go (funcall prompt state)))
-                   (_ step))))
-      (cond ((eq (car step) 'end) (list out err (nth 1 step) (nth 2 step)))
-            (t (next (nth 1 step)
-                     (concat out (nth 2 step)) (concat err (nth 3 step)) (nth 4 step)))))))
-
-(defun sinopia-effect--fold-later (plan state read write run prompt emit alive then)
-  "Go through PLAN from STATE as `sinopia-effect--fold', and give THEN the list.
-That is (OUT ERR CODE STATE).  Nothing waits: RUN and PROMPT take, last, the
-function their answer goes to, when it comes.  READ, WRITE and EMIT are as
-there.  Before each effect ALIVE is asked: if it says nil the plan is stopped,
-and its code is 130."
-  (named-let next ((plan plan) (out "") (err "") (state state))
     (if (not (funcall alive))
         (funcall then (list out err 130 state))
-      (let ((step (sinopia-effect--step plan state read write emit))
-            ;; Where the plan goes on when an answer comes: a call deeper, if it comes at once.
-            (later (lambda (go)
-                     (lambda (answer)
-                       (pcase-let ((`(on ,plan ,more-out ,more-err ,state) (funcall go answer)))
-                         (next plan (concat out more-out) (concat err more-err) state))))))
-        ;; `cond' around the `next' that is a tail call: see `sinopia-effect--fold'.
+      (let* (;; Where the plan goes on when an answer comes by its function.
+             (later (lambda (go)
+                      (lambda (answer)
+                        (pcase-let ((`(on ,plan ,more-out ,more-err ,state) (funcall go answer)))
+                          (next plan (concat out more-out) (concat err more-err) state)))))
+             (step (sinopia-effect--answered (sinopia-effect--step plan state read write emit)
+                                             run prompt emit later)))
         (cond ((eq (car step) 'end) (funcall then (list out err (nth 1 step) (nth 2 step))))
               ((eq (car step) 'on)
                (next (nth 1 step)
                      (concat out (nth 2 step)) (concat err (nth 3 step)) (nth 4 step)))
-              (t (pcase-exhaustive step
-                   (`(command ,state ,command ,told ,go)
-                    (funcall run state command emit told (funcall later go)))
-                   (`(person ,state ,go) (funcall prompt state (funcall later go))))))))))
+              ;; It waits: the plan goes on from `later'.
+              (t nil))))))
+
+(defun sinopia-effect--fold (plan state read write run prompt emit)
+  "Go through PLAN from STATE and give the list (OUT ERR CODE STATE).
+It is `sinopia-effect--loop' in a world that answers at once: RUN takes the
+state, a command, EMIT and the streams the command tells as they come, and
+gives a result; PROMPT takes the state and gives (RESULT . STATE).  READ, WRITE
+and EMIT are as there."
+  (sinopia-effect--loop
+   plan state read write
+   (lambda (state command emit told _then) (list 'now (funcall run state command emit told)))
+   (lambda (state _then) (list 'now (funcall prompt state)))
+   emit #'always #'identity))
 
 (defun sinopia-effect-denote (plan &optional world)
   "What PLAN means in WORLD: the list (OUT ERR CODE FILES).  Nothing is touched.
@@ -645,7 +662,7 @@ command that runs is killed, nothing more is done, and the code is 130."
                 nil t))
     ;; In WORK, whose directory is the one of now: a command ends later, in another buffer.
     (with-current-buffer work
-      (sinopia-effect--fold-later
+      (sinopia-effect--loop
        plan nil
        (lambda (_state path)
          (with-current-buffer work
@@ -654,12 +671,15 @@ command that runs is killed, nothing more is done, and the code is 130."
          (with-current-buffer work
            (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil path nil 'silent)))
          nil)
+       ;; Both answer later, by the function: what they give here is not an answer.
        (lambda (_state command emit told then)
-         (with-current-buffer work (sinopia-effect--run-later work command emit told then)))
+         (with-current-buffer work (sinopia-effect--run-later work command emit told then))
+         nil)
        (lambda (state then)
          (if prompt
              (funcall prompt (lambda (answer) (funcall then (cons answer state))))
-           (funcall then (cons (sinopia-err 'no-person) state))))
+           (funcall then (cons (sinopia-err 'no-person) state)))
+         nil)
        (or emit #'ignore)
        (lambda () (and (buffer-live-p work)
                        (not (buffer-local-value 'sinopia-effect--stopped work))))
