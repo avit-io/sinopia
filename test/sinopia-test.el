@@ -572,14 +572,22 @@ What is not one is known from how it was broken, not from `sinopia-edit-p'.")
   "The world of the plans of `sinopia-test--gen-plan': what its commands answer.
 It is what they answer when they are run, and nobody is there to be asked.")
 
-(defun sinopia-test--gen-plan ()
+(defun sinopia-test--gen-plan (&optional uses)
   "A generator of plans with every effect: they print, read, write, run and leave.
-Their commands are those of `sinopia-test--world'."
+Their commands are those of `sinopia-test--world'.  USES are the functions that
+make, of what a command that changes answered, the plan that follows it: one of
+them is taken for each.  Without them the answer is printed."
   (let ((path (sinopia-gen-element '("a" "b" "c d")))
         (text (sinopia-gen-string))
         ;; What was answered is printed, so that it shows.
         (show (lambda (answer) (list (sinopia-effect-out (format "%S" answer)))))
-        (argv (sinopia-gen-element (seq-map #'car (plist-get sinopia-test--world :commands)))))
+        (argv (sinopia-gen-element (seq-map #'car (plist-get sinopia-test--world :commands))))
+        (change (lambda (effect show)
+                  (sinopia-gen-map (lambda (arguments) (apply effect arguments))
+                                   (sinopia-gen-tuple
+                                    (list (sinopia-gen-element
+                                           (seq-map #'car (plist-get sinopia-test--world :commands)))
+                                          (sinopia-gen-element (or uses (list show)))))))))
     (sinopia-gen-list
      (sinopia-gen-one-of
       (list (sinopia-gen-map #'sinopia-effect-out text)
@@ -595,8 +603,8 @@ Their commands are those of `sinopia-test--world'."
                                (list (sinopia-effect-write to (format "%S" read)))))))
              (sinopia-gen-tuple (list path path)))
             (sinopia-gen-map (lambda (argv) (sinopia-effect-ask argv show)) argv)
-            (sinopia-gen-map (lambda (argv) (sinopia-effect-run argv show)) argv)
-            (sinopia-gen-map (lambda (argv) (sinopia-effect-live argv show)) argv)
+            (funcall change #'sinopia-effect-run show)
+            (funcall change #'sinopia-effect-live show)
             (sinopia-gen-map (lambda (text) (sinopia-effect-prompt text show)) text)
             ;; Not often, or little would be done after it.
             (sinopia-gen-map (lambda (code) (if code (sinopia-effect-exit code) (sinopia-effect-out "")))
@@ -1129,6 +1137,88 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
                 (not (seq-some #'sinopia-test--change-p
                                (sinopia-test--reached (sinopia-effect-predict plan)))))))
 
+(defconst sinopia-test--uses
+  (let ((of (lambda (make)
+              (lambda (result)
+                (pcase-exhaustive result
+                  (`(ok ,printed) (funcall make printed))
+                  (`(err ,_) (list (sinopia-effect-say "failed\n") (sinopia-effect-exit 2))))))))
+    (list
+     ;; Only whether it went well: this much a prediction knows.
+     (lambda (result) (list (sinopia-effect-out (symbol-name (car result)))))
+     ;; What it printed, as it is, and shown.
+     (funcall of (lambda (printed) (list (sinopia-effect-out printed))))
+     (funcall of (lambda (printed) (list (sinopia-effect-out (format "%S" printed)))))
+     ;; Kept in a file, which is then read and printed.
+     (funcall of (lambda (printed)
+                   (list (sinopia-effect-write "kept" printed)
+                         (sinopia-effect-read
+                          "kept" (lambda (read) (list (sinopia-effect-out (format "%S" read))))))))
+     ;; Used after a reading, and as an argument of a command.
+     (funcall of (lambda (printed)
+                   (list (sinopia-effect-read
+                          "b" (lambda (_) (list (sinopia-effect-out (concat printed "!"))))))))
+     (funcall of (lambda (printed) (list (sinopia-effect-run (list "printf" printed) #'ignore))))))
+  "What a plan may do of what a command that changes answered, and is foreseen or said.
+Not here, because a prediction gets them wrong and does not say so: another
+text made of what it printed, as with `upcase', and a number, as with `length'.
+See `sinopia-effect-predict-does-not-see-another-text'.")
+
+(defconst sinopia-test--unpredictable "not predictable: it prints what a change printed\n"
+  "What a prediction says last, when the plan uses what a change printed.")
+
+(defconst sinopia-test--foresees
+  (let ((world (list :commands (seq-map (lambda (command) (cons (car command) (sinopia-ok "done\n")))
+                                        (plist-get sinopia-test--world :commands))
+                     :person '("yes"))))
+    (sinopia-law 'sinopia-effect-predict-says-what-would-be-printed
+                 "Where the commands succeed, a prediction prints what the plan prints.
+Or it says that the plan is not predictable, and what it printed before is what
+the plan prints first."
+                 (list (sinopia-test--gen-plan sinopia-test--uses))
+                 (lambda (plan)
+                   (pcase-let ((`(,out ,_ ,code ,_) (sinopia-effect-denote plan world))
+                               (`(,foreseen ,story ,foreseen-code ,_)
+                                (sinopia-effect-denote (sinopia-effect-predict plan) world)))
+                     (if (string-suffix-p sinopia-test--unpredictable story)
+                         (and (equal foreseen-code 1) (string-prefix-p foreseen out))
+                       (and (equal foreseen out) (equal foreseen-code code)))))))
+  "What a prediction is for.")
+
+(sinopia-law-ert sinopia-test--foresees)
+
+(ert-deftest sinopia-effect-predict-meets-what-it-can-and-cannot-foresee ()
+  "The law meets plans with changes that are foreseen, and plans that cannot be."
+  (let* ((world (list :commands (seq-map (lambda (command) (cons (car command) (sinopia-ok "done\n")))
+                                         (plist-get sinopia-test--world :commands))))
+         (tally (sinopia-law-tally
+                 sinopia-test--foresees
+                 (lambda (plan)
+                   (list (cond ((string-suffix-p
+                                 sinopia-test--unpredictable
+                                 (nth 1 (sinopia-effect-denote (sinopia-effect-predict plan) world)))
+                                'cannot)
+                               ((seq-some #'sinopia-test--change-p (sinopia-test--reached plan))
+                                'foreseen)))))))
+    (should (equal (seq-remove (lambda (class) (<= 10 (alist-get class tally 0))) '(cannot foreseen))
+                   nil))))
+
+(ert-deftest sinopia-effect-predict-does-not-see-another-text ()
+  "An example of what the law leaves out: this is what happens, not what should.
+A plan that prints another text made of what a change printed, or its length,
+is predicted wrongly, and the prediction does not say so."
+  (let ((world '(:commands ((("make") . (ok "made\n")))))
+        (plan (lambda (make)
+                (list (sinopia-effect-run
+                       '("make") (pcase-lambda (`(ok ,printed))
+                                   (list (sinopia-effect-out (funcall make printed)))))))))
+    (dolist (make (list #'upcase (lambda (printed) (number-to-string (length printed)))))
+      (pcase-let ((`(,out . ,_) (sinopia-effect-denote (funcall plan make) world))
+                  (`(,foreseen ,_ ,code . ,_)
+                   (sinopia-effect-denote (sinopia-effect-predict (funcall plan make)) world)))
+        (should (equal code 0))
+        (should-not (equal foreseen out))))))
+
 (ert-deftest sinopia-effect-predict-examples ()
   (let* ((name (lambda (version) (concat "shop:" version)))
          ;; It reads the version, builds, and prints the name it built: predictable.
@@ -1147,7 +1237,7 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
                    '("shop:1.0" "would run docker build shop:1.0\n" 0 nil)))
     (should (equal (car (sinopia-effect-denote build world)) "shop:1.0"))
     (should (equal (sinopia-effect-denote (sinopia-effect-predict echo))
-                   '("" "would run push\nnot predictable: it prints what a change printed\n" 1 nil)))
+                   (list "" (concat "would run push\n" sinopia-test--unpredictable) 1 nil)))
     ;; A write is said and not made, and what follows it goes on.
     (should (equal (sinopia-effect-denote
                     (sinopia-effect-predict (list (sinopia-effect-write "a" "x") (sinopia-effect-out "on"))))
