@@ -25,7 +25,8 @@ dice come), basta una riga:
 #+end_src
 
 Chi vuole un pezzo solo lo chiede per nome: =sinopia-law=, =sinopia-sum=,
-=sinopia-codec=, =sinopia-edit=, =sinopia-effect=.
+=sinopia-codec=, =sinopia-edit=, =sinopia-effect=; e =sinopia-plan= per i
+piani e il loro significato, senza ciò che li esegue.
 
 * Dai una scheda ai tuoi dati
 
@@ -512,7 +513,7 @@ Metti in =runtimeInputs= ogni programma che compare in un =ask=, in un
 | =(err (exit CODICE USCITA ERRORE))=              | il comando è partito ed è uscito male: è un ramo del tuo piano                       |
 | =giornata: … no lexical-binding: t=              | mancano le due righe in testa allo script                                            |
 | una riga sola su stderr, e codice 1              | lo script ha segnalato un errore: rilancialo con =GIORNATA_DEBUG=1= per il backtrace |
-| =wrong-type-argument sinopia-effect=             | nel piano c'è qualcosa che non è un effetto: di solito un piano dentro un piano      |
+| =wrong-type-argument sinopia-effect=             | nel piano c'è qualcosa che non è un effetto: di solito un piano dentro un piano, o un campo che non è del suo tipo |
 | =wrong-type-argument sinopia-edit-p=             | le sostituzioni non sono in ordine, o si toccano: mettile insieme con =sinopia-edit-merge= |
 
 L'ultimo capita a tutti. Un piano è una lista piatta di effetti: quando

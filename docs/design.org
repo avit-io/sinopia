@@ -30,11 +30,15 @@ delle leggi e le tabelle del libro.
 
 * I pezzi
 
-Sei file in =lisp/=. =sinopia-law= non dipende da nessuno;
+Sette file in =lisp/=. =sinopia-law= non dipende da nessuno;
 =sinopia-sum= da lui; =sinopia-codec= e =sinopia-edit= dai primi due
-(per =Result=) e non l'uno dall'altro; =sinopia-effect= anche da
-=sinopia-codec=, per le opzioni e per mostrare un comando; =sinopia-steps=
-da =sinopia-effect=. Solo funzioni, tranne due macro.
+(per =Result=) e non l'uno dall'altro; =sinopia-plan= anche da
+=sinopia-codec=, per i percorsi e per mostrare un comando;
+=sinopia-effect= da =sinopia-plan=; =sinopia-steps= da =sinopia-effect=.
+Solo funzioni, tranne due macro.
+
+Due soli toccano qualcosa: =sinopia-edit= il buffer, =sinopia-effect= il
+mondo di uno script. Gli altri cinque sono funzioni su valori.
 
 ** =sinopia-law=: le leggi come valori
 
@@ -267,6 +271,18 @@ sinopia-script-main    : (Input → Plan) → effetto    ; esegue, stampa, esce 
 sinopia-script-run     : → effetto                   ; l'entrata di bin/giornata
 sinopia-script-load    : file → effetto              ; lo carica senza eseguirlo: per le prove
 #+end_example
+
+Sta in due file, e il confine è quello fra il valore e il mondo.
+=sinopia-plan= è la parte che non tocca niente: la somma con i tipi dei
+campi, la tabella di che cosa fa un effetto, i segreti, il fold, il
+significato, e i piani che si fanno da un piano (=instead=, =dry=,
+=reading=, =predict=, =run-each=). Non legge un file, non esegue un
+comando, non stampa: le sue leggi sono su valori, senza un disco.
+=sinopia-effect= lo richiede ed è il perimetro: =perform=,
+=perform-later= e lo script (=sinopia-script-…=). È il solo posto dove
+il mondo di uno script è toccato, ed è tenuto al primo da una legge, la
+fedeltà. Chi richiede =sinopia-effect= ha tutti e due, come prima; chi
+vuole solo i piani e il loro significato richiede =sinopia-plan=.
 
 Il significato e l'esecuzione sono lo stesso fold su quattro funzioni
 (leggi, scrivi, esegui, chiedi): cambia il mondo che gli si dà. Il piano
