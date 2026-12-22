@@ -287,6 +287,24 @@ it, it breaks.  Out says so; the other laws see only numbers."
 (seq-do #'sinopia-law-ert
         (sinopia-codec-laws (sinopia-flags-codec 'sinopia-test-flags sinopia-test--flags)))
 
+(defconst sinopia-test--flags-each '((at values "where") (b value "one"))
+  "Options of which one may be given more than once.")
+
+(defconst sinopia-test--flags-each-back
+  (car (sinopia-codec-laws (sinopia-flags-codec 'sinopia-test-flags-each sinopia-test--flags-each)))
+  "The law there and back, of options of which one may be given more than once.")
+
+(sinopia-law-ert sinopia-test--flags-each-back)
+
+(ert-deftest sinopia-flags-each-is-given-more-than-once ()
+  "The law meets the option given more than once, which is what `values' is for."
+  (should (<= 10 (alist-get t (sinopia-law-tally
+                               sinopia-test--flags-each-back
+                               (pcase-lambda (`(,options ,_))
+                                 (list (< 1 (seq-count (lambda (option) (eq (car option) 'at))
+                                                       options)))))
+                            0))))
+
 (ert-deftest sinopia-flags-examples ()
   (let ((parse (lambda (&rest argv) (sinopia-try (lambda () (sinopia-flags-parse sinopia-test--flags argv))))))
     (should (equal (funcall parse) '(ok (nil nil))))

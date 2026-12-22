@@ -146,7 +146,7 @@ Le opzioni di una riga di comando sono un codec per ogni specifica,
 sopra =sinopia-argv=:
 
 #+begin_example
-Spec  = List (nome, flag | value, doc)
+Spec  = List (nome, flag | value | values, doc)
 Value = (opzioni argomenti)        ; opzioni: alist nell'ordine della specifica
 
 sinopia-flags-parse : Spec × List String → Value (o sinopia-flags-error)
@@ -161,7 +161,8 @@ valore), =sinopia-flags-wants-value=. Con =sinopia-try= è
 =(err (sinopia-flags-unknown "--c"))=, e si elimina con =pcase=.
 
 Confini: =--nome=valore= e =--nome valore= si leggono uguali, e si
-mostra il primo; di un'opzione data due volte resta l'ultima; dopo =--=
+mostra il primo; di un'opzione data due volte resta l'ultima, e di una
+=values= restano tutte, nell'ordine in cui sono date; dopo =--=
 tutto è argomento, e =--= si mostra solo se ce ne sono. Un trattino solo
 (=-h=) è un argomento.
 
