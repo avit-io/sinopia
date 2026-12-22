@@ -288,9 +288,13 @@ Legge:
 
 - fedeltà: =perform= in una cartella vuota dà ciò che =denote= dà su
   nessun file: stessa uscita, stesso codice, stessi file
-- a secco: un piano reso =dry=, =reading= o =predict= lascia i file
-  com'erano; =dry= stampa ciò che il piano stampava prima, e dice un
-  cambiamento solo
+- a secco: un piano reso =dry= o =reading= fa ciò che il piano fa fino al
+  primo cambiamento, lo dice, una volta, e finisce lì; =predict= non
+  scrive niente e non esegue niente
+
+I casi di queste leggi arrivano a ogni costruttore, anche dentro i piani
+con cui le letture proseguono: lo prova un test, che vede un costruttore
+nuovo che il generatore non fa.
 
 L'entrata è un lanciatore, =giornata=: =emacs -Q --batch … -f
 sinopia-script-run -- script argomenti=. Dopo =--= Emacs non prende
