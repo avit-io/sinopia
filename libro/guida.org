@@ -121,13 +121,14 @@ il caso in cui è caduta:
 #+end_src
 
 #+RESULTS:
-: (((aperta 0)))
+: (((aperta "")))
 
 Si legge da fuori a dentro: una lista di un elemento, che è la lista
-degli argomenti, qui uno solo, la voce. Il testo è =0= e non una stringa
-perché i campi di una somma sono generati come valori qualsiasi: se la
-tua funzione vuole una stringa, è una cosa che hai appena saputo. I casi
-crescono da piccoli, e il primo che cade è già corto. ([[file:02-leggi.org][Capitolo 2]].)
+degli argomenti, qui uno solo, la voce. Il testo è una stringa vuota, ma
+poteva essere un numero o un simbolo: i campi di una somma sono generati
+come valori qualsiasi, e se la tua funzione vuole una stringa la legge te
+lo fa sapere. I casi crescono da piccoli, e il primo che cade è già corto.
+([[file:02-leggi.org][Capitolo 2]].)
 
 * Leggi la stringa al bordo
 

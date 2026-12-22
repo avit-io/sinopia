@@ -29,7 +29,7 @@ forse, come nel capitolo 1.
 #+end_src
 
 #+RESULTS:
-: ((-1 1))
+: ((1 -1))
 
 Il caso è piccolo perché i casi crescono: prima i piccoli, poi i
 grandi.
@@ -40,6 +40,9 @@ Di un seme e di una taglia, e di nient'altro. Non legge il caso da
 nessuna parte: stesso seme, stesso valore. Per questo una legge incontra
 gli stessi casi ogni volta, e un fallimento si ripete.
 
+Le parti di un caso, due argomenti o due elementi di una lista, non
+dicono niente l'una dell'altra: ogni combinazione può uscire.
+
 #+begin_src emacs-lisp
 (let ((gen (sinopia-gen-list (sinopia-gen-any))))
   (list (sinopia-gen-run gen 7 6)
@@ -47,7 +50,7 @@ gli stessi casi ogni volta, e un fallimento si ripete.
 #+end_src
 
 #+RESULTS:
-: ((0 b 2) (0 b 2))
+: ((foo) (foo))
 
 * Le leggi di una scheda
 
@@ -94,7 +97,7 @@ tengono, ciascuna con il suo caso:
 #+end_src
 
 #+RESULTS:
-: ((storta-cons-beta (0 foo)) (storta-eta ((c . foo))))
+: ((storta-cons-beta (0 "")) (storta-eta ((0 . ""))))
 
 * Come test
 
