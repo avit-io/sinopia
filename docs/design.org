@@ -73,6 +73,7 @@ sinopia-card-gen  : Card → Gen valore
 sinopia-card-laws : Card → List Law
 sinopia-data      : nome × costruttori × [funzioni] → Card
 sinopia-defdata   : macro: i costruttori come defun, la scheda come defconst
+sinopia-card-of   : nome × pred × Gen → Card    ; la scheda di ciò che un predicato prende
 sinopia-ok, sinopia-err : valore → Result
 sinopia-try       : thunk → Result              ; condition-case reso valore
 #+end_example
@@ -110,6 +111,15 @@ predicato con una forma, non per forza una voce di =cl-type-of=.
 
 La rappresentazione è quella di Bottega: =Maybe= è =nil= o una lista di
 un elemento; un costruttore è =(nome argomento …)=.
+
+Un costruttore di =sinopia-data= è =(nome campo …)=, e un campo è un
+nome o =(nome scheda)=. Un nome solo è un valore qualunque. Con la sua
+scheda il campo ha un tipo: il =pred= della somma lo chiede anche a lei,
+e il generatore della somma prende il campo dal suo. Così il tipo di un
+campo è controllato dove lo è la somma, all'uscita, e da nessun'altra
+parte: l'introduttore resta =list=, e =(scrivi "a" 3)= si costruisce.
+Per un campo che è solo un predicato, una stringa o un intero fra due
+estremi, =sinopia-card-of= ne fa la scheda: un introduttore, =identity=.
 
 L'eliminatore di tutti i giorni resta =pcase= / =pcase-exhaustive=.
 =sinopia-case= è la forma su cui si enunciano le leggi. =pcase-exhaustive=
@@ -234,6 +244,8 @@ Effect = (out testo) | (say testo)          ; stdout, stderr
                                             ; o (told CANALI ARGV)
        | (prompt testo k)                   ; si chiede a una persona: è una lettura
        | (exit codice)
+testo, percorso = stringa      codice = intero da 0 a 255      k = funzione
+argv   = lista di stringhe | (input SEGRETO argv) | (told CANALI argv)
 Plan   = List Effect
 World  = :files alist percorso → testo, :commands alist argv → Result,
          :person lista delle righe che una persona risponde, in ordine
@@ -260,6 +272,15 @@ Il significato e l'esecuzione sono lo stesso fold su quattro funzioni
 (leggi, scrivi, esegui, chiedi): cambia il mondo che gli si dà. Il piano
 con cui una lettura prosegue va prima del resto; =exit= lascia il resto
 non fatto.
+
+I campi di un effetto hanno il loro tipo, ciascuno una scheda, e lo
+chiede chi esce dalla somma: il fold a ogni passo, prima di fare
+qualcosa di quell'effetto, e chi taglia un piano. =(write "a" 3)=,
+=(ask "ls" k)= e =(exit boh)= sono rifiutati come =(sing "la")=, con
+=(wrong-type-argument sinopia-effect EFFETTO)=. Ciò che il piano ha già
+fatto prima resta fatto: il controllo è all'uscita, e l'uscita di un
+piano è un effetto alla volta. Un codice è fra 0 e 255 perché è quello
+con cui un processo può uscire: 256 sarebbe 0 per chi aspetta.
 
 Il fold è scritto una volta. Che cosa fa ogni effetto lo dice un passo
 solo (=--step=): fa il primo effetto del piano fin dove si fa senza
@@ -469,8 +490,10 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
   prove di Bottega.
 - η vale a meno di =equal=. Le funzioni non hanno uguaglianza: non hanno
   scheda.
-- I campi di una somma fatta con =sinopia-defdata= si generano come
-  valori qualunque.
+- Un campo di una somma che non dice la sua scheda si genera come un
+  valore qualunque, e non è controllato.
+- Di un campo che è una funzione si chiede solo che lo sia: che prenda
+  una risposta e dia un piano lo si vede quando la si chiama.
 - Lo stato implicito (buffer corrente) non si toglie: sta in
   =sinopia-snapshot-read= e =sinopia-edit-apply=.
 - Un piano che legge contiene funzioni: oltre la prima lettura non
@@ -493,9 +516,11 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
 - Uno =write= che non riesce non è un valore: è un errore di Lisp, e il
   piano finisce lì. Solo le letture e i comandi danno un =Result=: un
   file che c'è e non si legge manca, per un piano.
-- Il fold controlla il costruttore di un effetto, non i suoi campi:
-  =(write "a" 3)= e =(exit boh)= hanno un significato. I campi di una
-  somma non hanno tipo (vedi sopra).
+- Un effetto con un campo che non è del suo tipo è rifiutato quando il
+  fold ci arriva, non quando il piano è fatto: ciò che viene prima è già
+  stato eseguito. Chi vuole saperlo prima lo chiede a =denote=, che non
+  tocca niente; e lo sa per il mondo che gli ha dato, non per ogni
+  risposta che un altro mondo darebbe.
 - =predict= non vede una domanda su ciò che un cambiamento ha stampato:
   a =stringp=, =equal= e =string== si risponde no, qualunque cosa il
   comando stamperebbe, e ciò che il piano stampa dopo può non essere ciò

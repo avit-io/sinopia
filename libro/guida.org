@@ -127,7 +127,10 @@ Si legge da fuori a dentro: una lista di un elemento, che è la lista
 degli argomenti, qui uno solo, la voce. Il testo è una stringa vuota, ma
 poteva essere un numero o un simbolo: i campi di una somma sono generati
 come valori qualsiasi, e se la tua funzione vuole una stringa la legge te
-lo fa sapere. I casi crescono da piccoli, e il primo che cade è già corto.
+lo fa sapere. Se una voce deve avere per testo una stringa, dillo nel
+campo, =(aperta (testo sinopia-string))=: allora è generato come stringa, e
+chi esce dalla somma rifiuta una voce che ha altro. I casi crescono da
+piccoli, e il primo che cade è già corto.
 ([[file:02-leggi.org][Capitolo 2]].)
 
 * Leggi la stringa al bordo

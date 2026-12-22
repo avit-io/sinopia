@@ -679,6 +679,113 @@ What is not one is known from how it was broken, not from `sinopia-edit-p'.")
 
 (seq-do #'sinopia-law-ert (sinopia-card-laws sinopia-effect))
 
+;; The fields of an effect are of their types, and who leaves the sum asks.
+
+(seq-do #'sinopia-law-ert
+        (seq-mapcat #'sinopia-card-laws
+                    (list sinopia-effect--text sinopia-effect--path sinopia-effect--then
+                          sinopia-effect--command sinopia-effect--code)))
+
+(defconst sinopia-test--fields
+  '((out text) (say text) (write path text) (read path then) (ask command then)
+    (run command then) (live command then) (prompt text then) (exit code))
+  "Of what type each field of each effect is: said here by hand, for the tests.")
+
+(defconst sinopia-test--not-of
+  '((text 3 nil a ("x"))
+    (path 3 nil a ("x"))
+    (then 3 nil "f" (1 2))
+    (command 3 "ls" (ls) ("ls" 3) (input "no secret" ("ls")) (told (maybe) ("ls")) (told (err) "ls"))
+    (code "1" nil a 256 -1 1.5))
+  "For each type of a field, values that are not of it.")
+
+(defun sinopia-test--gen-spoiled ()
+  "A generator of (FIELD EFFECT ...): the type of a field, and effects without it.
+They are one effect, with each value that is not of that type in place of
+the field."
+  (sinopia-gen-map
+   (pcase-lambda (`(,effect ,which))
+     (let* ((fields (cdr (assq (car effect) sinopia-test--fields)))
+            (index (% which (length fields)))
+            (field (nth index fields)))
+       (cons field
+             (seq-map (lambda (value)
+                        (seq-map-indexed (lambda (argument i) (if (= i (1+ index)) value argument))
+                                         effect))
+                      (cdr (assq field sinopia-test--not-of))))))
+   (sinopia-gen-tuple (list (sinopia-card-gen sinopia-effect) (sinopia-gen-element '(0 1))))))
+
+(defconst sinopia-test--fields-are-asked
+  (sinopia-law 'sinopia-effect-with-a-field-not-of-its-type-is-refused
+               "An effect with a field that is not of its type is refused by who leaves the sum.
+By the fold, before anything of it is done, and by what cuts a plan."
+               (list (sinopia-test--gen-spoiled))
+               (pcase-lambda (`(,_ . ,effects))
+                 (seq-every-p
+                  (lambda (effect)
+                    (let ((refused (list 'wrong-type-argument 'sinopia-effect effect))
+                          (plan (list (sinopia-effect-out "before") effect)))
+                      (seq-every-p (lambda (leave)
+                                     (equal (condition-case condition (funcall leave)
+                                              (wrong-type-argument condition))
+                                            refused))
+                                   (list (lambda () (sinopia-effect-kind effect))
+                                         (lambda () (sinopia-effect-denote plan))
+                                         (lambda () (sinopia-effect-dry plan))
+                                         (lambda () (sinopia-effect-predict plan))))))
+                  effects)))
+  "The check of the type of the fields of an effect.")
+
+(sinopia-law-ert sinopia-test--fields-are-asked)
+
+(ert-deftest sinopia-effect-fields-are-spoiled-each-in-its-way ()
+  "The law meets every constructor, and every type of field, with a field not of its type."
+  (let ((tally (sinopia-law-tally sinopia-test--fields-are-asked
+                                  (pcase-lambda (`(,field (,tag . ,_) . ,_)) (list tag field)))))
+    ;; Nine constructors in a hundred cases: some come a few times, none never.
+    (should (equal (seq-remove (lambda (class) (<= 3 (alist-get class tally 0)))
+                               (append (seq-map #'car sinopia-test--fields)
+                                       (seq-map #'car sinopia-test--not-of)))
+                   nil))))
+
+(ert-deftest sinopia-effect-fields-examples ()
+  ;; What is generated as an effect is one that the fold takes: its fields are of their types.
+  (should (equal (sinopia-law-check
+                  (sinopia-law 'generated "" (list (sinopia-card-gen sinopia-effect))
+                               (lambda (effect) (sinopia-effect-kind effect))))
+                 nil))
+  (should (equal (condition-case condition
+                     (sinopia-effect-denote (list (sinopia-effect-write "a" 3)))
+                   (wrong-type-argument condition))
+                 '(wrong-type-argument sinopia-effect (write "a" 3))))
+  ;; A code is one that a process can leave with: 256 would be 0 to who waits for it.
+  (should-error (sinopia-effect-denote (list (sinopia-effect-exit 'boh))) :type 'wrong-type-argument)
+  (should-error (sinopia-effect-denote (list (sinopia-effect-exit 256))) :type 'wrong-type-argument)
+  (should (equal (nth 2 (sinopia-effect-denote (list (sinopia-effect-exit 255)))) 255))
+  ;; A command is a list of texts, also fed with a secret and told.
+  (should (equal (seq-map (lambda (command) (sinopia-effect-kind (sinopia-effect-ask command #'ignore)))
+                          (list '("ls" "-l") nil
+                                (sinopia-effect-input (sinopia-secret "s" "x") '("login"))
+                                (sinopia-effect-told '(out) (sinopia-effect-told nil '("make")))))
+                 '(reads reads reads reads)))
+  ;; Nothing of the effect that is refused is done: not printed, not written, not run.
+  (let ((world (lambda (&rest _) (error "done")))
+        (emit (lambda (stream text) (throw 'printed (list stream text)))))
+    (should (equal (seq-map (lambda (effect)
+                              (condition-case condition
+                                  (catch 'printed
+                                    (sinopia-effect-fold (list effect) nil world world world world emit))
+                                (error (car condition))))
+                            (list (sinopia-effect-say 3) (sinopia-effect-write "a" 3)
+                                  (sinopia-effect-read 3 #'ignore) (sinopia-effect-run "ls" #'ignore)
+                                  (sinopia-effect-prompt 3 #'ignore)))
+                   (make-list 5 'wrong-type-argument)))
+    ;; What comes before it is done: the way out of a plan is an effect at a time.
+    (should (equal (catch 'printed
+                     (sinopia-effect-fold (list (sinopia-effect-out "before") (sinopia-effect-write "a" 3))
+                                          nil world world world world emit))
+                   '(out "before")))))
+
 (defconst sinopia-test--world
   '(:commands ((("printf" "a") . (ok "a"))
                (("sh" "-c" "printf b; printf c >&2; exit 3") . (err (exit 3 "b" "c")))))

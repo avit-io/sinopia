@@ -55,19 +55,70 @@
 
 ;;;; The sum
 
+;; The fields of an effect are of their types, each a card: who leaves the sum asks them, and
+;; refuses (write "a" 3) as it refuses (sing "la").  Who enters is asked nothing, as ever.
+
+(defun sinopia-effect--command-p (value)
+  "Whether VALUE is a command.
+It is a list of texts, the arguments; (input SECRET ARGV), fed with a secret;
+or (told STREAMS COMMAND), with some of out and err: see `sinopia-effect-told'."
+  (let ((argv-p (lambda (value) (and (proper-list-p value) (seq-every-p #'stringp value)))))
+    (pcase value
+      (`(told ,streams ,command)
+       (and (proper-list-p streams)
+            (seq-every-p (lambda (stream) (memq stream '(out err))) streams)
+            (sinopia-effect--command-p command)))
+      (`(input ,secret ,argv) (and (sinopia-secret-p secret) (funcall argv-p argv)))
+      (_ (funcall argv-p value)))))
+
+(defconst sinopia-effect--text
+  (sinopia-card-of 'sinopia-effect-text #'stringp (sinopia-gen-string))
+  "What an effect prints, writes or asks: a text.")
+
+(defconst sinopia-effect--path
+  (sinopia-card-of 'sinopia-effect-path #'stringp (sinopia-gen-string "ab/."))
+  "The path of a file: a text.")
+
+(defconst sinopia-effect--then
+  (sinopia-card-of 'sinopia-effect-then #'functionp (sinopia-gen-element (list #'ignore #'list)))
+  "What an effect goes on with: a function, from its answer to a plan.")
+
+(defconst sinopia-effect--command
+  (sinopia-card-of
+   'sinopia-effect-command #'sinopia-effect--command-p
+   (sinopia-gen-map
+    (pcase-lambda (`(,argv ,how))
+      (pcase-exhaustive how
+        ('bare argv)
+        ('told (list 'told '(out) argv))
+        ('input (list 'input (sinopia-secret "secret" "text") argv))))
+    (sinopia-gen-tuple (list (sinopia-gen-list (sinopia-gen-string))
+                             (sinopia-gen-element '(bare told input))))))
+  "A command: see `sinopia-effect--command-p'.")
+
+(defconst sinopia-effect--code
+  (sinopia-card-of 'sinopia-effect-code
+                   (lambda (value) (and (integerp value) (<= 0 value 255)))
+                   (sinopia-gen-element '(0 1 2 3 130 255)))
+  "The code a plan leaves with: one that a process can leave with, from 0 to 255.
+One more would be 0 to who waits for it.")
+
 (sinopia-defdata sinopia-effect
-  (out text)                            ; on the standard output
-  (say text)                            ; on the standard error
-  (write path text)
-  (read path k)                         ; K takes (ok TEXT) or (err REASON) and gives a plan
-  (ask argv k)                          ; a command that only reads; K as for `run'
-                                        ; ARGV, in all three, may be (input SECRET ARGV)
-                                        ; or (told STREAMS ARGV): see `sinopia-effect-told'
-  (run argv k)                          ; K takes (ok OUTPUT) or (err REASON) and gives a plan
-  (live argv k)                         ; as `run', and who watches sees what it prints, on stderr
-  (prompt text k)                       ; a person is asked: TEXT on the terminal, K takes
-                                        ; (ok LINE) or (err no-person)
-  (exit code))
+  (out (text sinopia-effect--text))     ; on the standard output
+  (say (text sinopia-effect--text))     ; on the standard error
+  (write (path sinopia-effect--path) (text sinopia-effect--text))
+  ;; K takes (ok TEXT) or (err REASON) and gives a plan.
+  (read (path sinopia-effect--path) (k sinopia-effect--then))
+  ;; A command that only reads; K as for `run'.  ARGV, in all three, may be (input SECRET ARGV)
+  ;; or (told STREAMS ARGV): see `sinopia-effect-told'.
+  (ask (argv sinopia-effect--command) (k sinopia-effect--then))
+  ;; K takes (ok OUTPUT) or (err REASON) and gives a plan.
+  (run (argv sinopia-effect--command) (k sinopia-effect--then))
+  ;; As `run', and who watches sees what it prints, on stderr.
+  (live (argv sinopia-effect--command) (k sinopia-effect--then))
+  ;; A person is asked: TEXT on the terminal, K takes (ok LINE) or (err no-person).
+  (prompt (text sinopia-effect--text) (k sinopia-effect--then))
+  (exit (code sinopia-effect--code)))
 
 ;;;; What each effect does
 
@@ -201,8 +252,10 @@ how the plan goes on, and is one of:
   (person STATE GO): a person is to be asked, and the question was said; GO
     makes of (RESULT . STATE), the answer and the state after, the (on ...).
 The plan that a reading goes on with comes before the rest; `exit' leaves the
-rest undone.  What is not an effect is refused."
-  (pcase plan
+rest undone.  What is not an effect is refused, before anything of it is done:
+also one with a field that is not of its type."
+  (when plan (sinopia-effect--row (car-safe plan)))
+  (pcase-exhaustive plan
     ('nil (list 'end 0 state))
     (`((exit ,code) . ,_) (list 'end code state))
     (`((out ,text) . ,rest)
@@ -226,8 +279,7 @@ rest undone.  What is not an effect is refused."
      (funcall emit 'say text)
      (list 'person state
            (pcase-lambda (`(,answer . ,state))
-             (list 'on (append (funcall k answer) rest) "" text state))))
-    (_ (signal 'wrong-type-argument (list 'sinopia-effect (car-safe plan))))))
+             (list 'on (append (funcall k answer) rest) "" text state))))))
 
 (defun sinopia-effect--answered (step run prompt emit later)
   "STEP; or, if STEP asks the world and it answers at once, how the plan goes on.
@@ -421,7 +473,15 @@ else has, as the name of a secret is: `length', `upcase', `concat' and
 And but the function it goes on with."
   (pcase effect
     (`(write ,path ,_) path)
-    (_ (seq-remove #'functionp (cdr effect)))))
+    (_ (seq-remove #'functionp (cdr-safe effect)))))
+
+(defun sinopia-effect--as-written (effect)
+  "EFFECT; but a `write' of what a change printed, as a `write' of a text.
+A prediction does not write, so what the text would be does not matter to it:
+the effect is asked whether it is one as if the text were there."
+  (pcase effect
+    (`(write ,path ,(pred (eq sinopia-effect--predicted))) (sinopia-effect-write path ""))
+    (_ effect)))
 
 (defun sinopia-effect--foreseen (k answer)
   "The plan that K makes of ANSWER, in a prediction.
@@ -454,11 +514,13 @@ A command sees the files as they are."
   ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--loop'.
   (named-let next ((rest plan) (done nil) (written written))
     (pcase-let* ((effect (car rest))
-                 (`(,tag ,kind ,goes-on) (and rest (sinopia-effect--row effect)))
+                 ;; Before it is asked whether it is an effect: what a change printed is no text.
+                 (shown (and rest (sinopia-effect--predicted-p (sinopia-effect--shown effect))))
+                 (`(,tag ,kind ,goes-on)
+                  (and rest (not shown) (sinopia-effect--row (sinopia-effect--as-written effect))))
                  (known (and (eq tag 'read) (assoc (sinopia-path-normal (nth 1 effect)) written))))
       (cond ((null rest) (reverse done))
-            ((sinopia-effect--predicted-p (sinopia-effect--shown effect))
-             (append (reverse done) sinopia-effect--unpredictable))
+            (shown (append (reverse done) sinopia-effect--unpredictable))
             ((eq kind 'changes)
              (next (append (and goes-on
                                 (sinopia-effect--foreseen
