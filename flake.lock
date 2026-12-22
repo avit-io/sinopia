@@ -19,11 +19,11 @@
     "ocra": {
       "flake": false,
       "locked": {
-        "lastModified": 1797242991,
-        "narHash": "sha256-YqsAidVdOoGthKPE4hANOWAiEv/SzJEbOGREb86A4i4=",
+        "lastModified": 1797932830,
+        "narHash": "sha256-3dmPPOKCvQfMvN8/jhvcpWKgpXcLze5YQcJNgMkeBQg=",
         "owner": "avit-io",
         "repo": "ocra",
-        "rev": "c433c50988a4a0698eac695b561523e6d7828308",
+        "rev": "72f483016a42a8fc05f1eff7bec8edb3c64c2b89",
         "type": "github"
       },
       "original": {
