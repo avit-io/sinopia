@@ -235,7 +235,7 @@ name, which can be looked up and found."
   `(progn
      ,@(seq-map (pcase-lambda (`(,tag . ,fields))
                   `(defun ,(intern (format "%s-%s" name tag)) ,fields
-                     ,(format "The `%s' of the sum `%s': the list %S."
+                     ,(format "The `%s' of the sum `%s'.\nIt is the list %S."
                               tag name (cons tag (seq-map (lambda (field)
                                                             (intern (upcase (symbol-name field))))
                                                           fields)))
