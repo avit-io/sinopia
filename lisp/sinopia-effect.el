@@ -170,7 +170,7 @@ See `sinopia-effect-kinds'.  What is not an effect is refused."
     (`(input ,secret ,argv) (format "%s < %S" (sinopia-codec-show sinopia-argv argv) secret))
     (bare (sinopia-codec-show sinopia-argv bare))))
 
-;;;; The one eliminator, on a world given by three functions
+;;;; The one eliminator, on a world given by four functions
 
 (defun sinopia-effect--printed (result)
   "What a command that gave RESULT printed: the pair (OUTPUT . ERROR).
@@ -191,7 +191,7 @@ did not tell its error tells it now, to EMIT: why it failed is never lost."
 
 (defun sinopia-effect--step (plan state read write emit)
   "Do the first effect of PLAN from STATE, as far as it is done without waiting.
-READ, WRITE and EMIT are as in `sinopia-effect--fold'.  What comes back says
+READ, WRITE and EMIT are as in `sinopia-effect--loop'.  What comes back says
 how the plan goes on, and is one of:
   (end CODE STATE): the plan is over;
   (on PLAN OUT ERR STATE): it goes on with PLAN from STATE, and OUT and ERR,
@@ -283,17 +283,24 @@ gives is what this gives."
               ;; It waits: the plan goes on from `later'.
               (t nil))))))
 
-(defun sinopia-effect--fold (plan state read write run prompt emit)
-  "Go through PLAN from STATE and give the list (OUT ERR CODE STATE).
-It is `sinopia-effect--loop' in a world that answers at once: RUN takes the
-state, a command, EMIT and the streams the command tells as they come, and
-gives a result; PROMPT takes the state and gives (RESULT . STATE).  READ, WRITE
-and EMIT are as there."
+(defun sinopia-effect-fold (plan state read write run prompt &optional emit)
+  "Go through PLAN from STATE, in a world given by functions that answer at once.
+The answer is the list (OUT ERR CODE STATE).  `sinopia-effect-denote' is this in
+a world of alists; this is for a world that computes what it answers.
+READ takes the state and a path and gives a result; WRITE takes the state, a
+path and a text and gives the new state; RUN takes the state, a command, EMIT
+and the streams the command tells as they come, and gives a result; PROMPT
+takes the state and gives (RESULT . STATE), what a person answered and the
+state after.  EMIT, if given, is called with `out', `say' or `tell' and the
+text, as each is printed.  It is `sinopia-effect--loop', which says the rest."
   (sinopia-effect--loop
    plan state read write
    (lambda (state command emit told _then) (list 'now (funcall run state command emit told)))
    (lambda (state _then) (list 'now (funcall prompt state)))
-   emit #'always #'identity))
+   (or emit #'ignore) #'always #'identity))
+
+;; The name it had when only Sinopia called it, and others did all the same.
+(define-obsolete-function-alias 'sinopia-effect--fold #'sinopia-effect-fold "0.1.0")
 
 (defun sinopia-effect-denote (plan &optional world)
   "What PLAN means in WORLD: the list (OUT ERR CODE FILES).  Nothing is touched.
@@ -311,13 +318,12 @@ A world says the story of a command that failed: (ok OUTPUT) has none.
 :person is the list of the lines a person answers, in order; past them, a
 question reads as (err no-person), as where no one is there to answer."
   (pcase-let ((`(,out ,err ,code (,files . ,_))
-               (apply #'sinopia-effect--fold plan
-                      (append (sinopia-effect--meaning world) (list #'ignore)))))
+               (apply #'sinopia-effect-fold plan (sinopia-effect--meaning world))))
     (list out err code files)))
 
 (defun sinopia-effect--meaning (world)
   "WORLD, as `sinopia-effect-denote' takes it, as a state and four functions.
-The list (STATE READ WRITE RUN PROMPT), as `sinopia-effect--fold' takes them."
+The list (STATE READ WRITE RUN PROMPT), as `sinopia-effect-fold' takes them."
   ;; The state is (FILES . ANSWERS): the files, and what the person has still to answer.
   ;; A file is known by the normal form of its path: a, ./a and b/../a are one, as on a disk.
   (let ((commands (plist-get world :commands)))
@@ -357,7 +363,7 @@ and gives the plan that takes its place.  The plans that the effects before it
 go on with are cut in the same way, each at its own first: for nothing to
 follow at all, the plan of INSTEAD ends with `exit'.
 What is not an effect is refused, and not let through."
-  ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--fold'.
+  ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--loop'.
   (let ((which (or which (lambda (effect) (eq (sinopia-effect-kind effect) 'changes))))
         (cut (lambda (which) (lambda (plan) (sinopia-effect-instead plan instead which)))))
     (named-let next ((rest plan) (done nil))
@@ -445,7 +451,7 @@ what it prints then may not be what it would print.
 A file that the plan wrote reads as it wrote it, by whatever spelling of its
 path: WRITTEN, an alist from normal paths to texts, has those written so far.
 A command sees the files as they are."
-  ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--fold'.
+  ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--loop'.
   (named-let next ((rest plan) (done nil) (written written))
     (pcase-let* ((effect (car rest))
                  (`(,tag ,kind ,goes-on) (and rest (sinopia-effect--row effect)))
@@ -629,12 +635,12 @@ error is not lost."
   ;; ponytail: texts are UTF-8; bytes when a script needs them.
   (let ((coding-system-for-read 'utf-8-unix)
         (coding-system-for-write 'utf-8-unix))
-    (sinopia-effect--fold plan nil
-                          #'sinopia-effect--read-file
-                          (lambda (_state path text) (write-region text nil path nil 'silent) nil)
-                          #'sinopia-effect--run-process
-                          #'sinopia-effect--ask-person
-                          (or emit #'ignore))))
+    (sinopia-effect-fold plan nil
+                         #'sinopia-effect--read-file
+                         (lambda (_state path text) (write-region text nil path nil 'silent) nil)
+                         #'sinopia-effect--run-process
+                         #'sinopia-effect--ask-person
+                         emit)))
 
 (defvar-local sinopia-effect--stopped nil
   "Non-nil in the buffer of a plan done later once it is being killed.")
