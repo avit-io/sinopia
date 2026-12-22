@@ -112,7 +112,38 @@ di Sinopia sono quasi tutti così:
 
 Che tiene sempre. Dice che ha tenuto sui casi generati, e i generatori
 sono il suo dominio: se non producono mai una stringa vuota, sulla
-stringa vuota la legge tace. Quando restringi un generatore perché una
+stringa vuota la legge tace.
+
+Ogni naturale ha meno di tre cifre? La legge è falsa, ed è verde:
+
+#+begin_src emacs-lisp
+(defconst due-cifre
+  (sinopia-law 'due-cifre "Ogni naturale ha meno di tre cifre."
+               (list (sinopia-gen-nat))
+               (lambda (n) (< n 100))))
+
+(sinopia-law-check due-cifre)
+#+end_src
+
+#+RESULTS:
+: nil
+
+Quali casi ha incontrato lo dice =sinopia-law-tally=. Gli dai la legge e
+una funzione che di ogni caso dice le classi; ti dà quanti casi ha
+ciascuna:
+
+#+begin_src emacs-lisp
+(sinopia-law-tally due-cifre
+                   (lambda (n) (list (length (number-to-string n)))))
+#+end_src
+
+#+RESULTS:
+: ((1 . 89) (2 . 11))
+
+Tre cifre non c'è: di quelle la legge non ha detto niente. Una classe che
+ti importa e che non viene va generata apposta.
+
+Quando restringi un generatore perché una
 legge passi, stai scrivendo un confine: scrivilo anche a parole.
 
 [[file:03-stringhe.org][Avanti: le stringhe che vogliono dire qualcosa]]

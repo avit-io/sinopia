@@ -519,6 +519,7 @@ ne metti insieme due usa =append=, non =list=.
 - Prima i valori: =sinopia-defdata=, e si esce con =pcase-exhaustive=.
 - Le leggi della scheda si chiedono, e =sinopia-law-ert= le fa test.
 - Una legge tua: un nome, una frase, i generatori, una proprietà.
+- Verde vuol dire verde sui casi incontrati: =sinopia-law-tally= li conta.
 - Una stringa che vuol dire qualcosa ha un codec. Si legge una volta, al
   bordo.
 - Ciò che può non riuscire restituisce =ok= o =err=.

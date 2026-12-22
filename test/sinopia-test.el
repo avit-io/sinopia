@@ -50,6 +50,21 @@
   (let ((gen (sinopia-gen-list (sinopia-gen-any))))
     (should (equal (sinopia-gen-run gen 42 9) (sinopia-gen-run gen 42 9)))))
 
+(ert-deftest sinopia-law-tally-says-which-cases-came ()
+  "The cases are those of `sinopia-law-check', and a class that never comes is not there."
+  (let ((law (sinopia-law 'below-a-thousand "Every natural is below 1000."
+                          (list (sinopia-gen-nat))
+                          (lambda (n) (< n 1000)))))
+    (should (equal (sinopia-law-check law) nil))
+    (should (equal (sinopia-law-tally law (lambda (n) (list 'any (if (< n 1000) 'small 'large) 'any)))
+                   '((any . 100) (small . 100))))
+    (should (equal (sinopia-law-tally law #'list 1) '((0 . 1))))
+    ;; What it counts is what the law meets, in the same number of cases.
+    (let ((met nil))
+      (sinopia-law-check (sinopia-law 'meets "" (list (sinopia-gen-nat)) (lambda (n) (push n met) t)) 40)
+      (should (equal (apply #'+ (seq-map #'cdr (sinopia-law-tally law #'list 40))) 40))
+      (should (seq-set-equal-p (seq-map #'car (sinopia-law-tally law #'list 40)) met)))))
+
 ;; What a generator makes of parts: the parts say nothing of one another.  Otherwise some cases
 ;; never come, and a law that is false on them is green.
 
@@ -303,6 +318,17 @@ it, it breaks.  Out says so; the other laws see only numbers."
     (should (equal (sinopia-codec-read (sinopia-flags-codec 'f sinopia-test--flags) "--b 'x y' z")
                    '(ok (((b . "x y")) ("z")))))))
 
+(ert-deftest sinopia-codec-settles-reads-some-strings ()
+  "The law that a string settles is not green only because the strings are refused."
+  (should (equal (seq-remove
+                  (lambda (codec)
+                    (<= 10 (alist-get 'ok (sinopia-law-tally
+                                           (nth 1 (sinopia-codec-laws codec))
+                                           (lambda (string) (list (car (sinopia-codec-read codec string)))))
+                                      0)))
+                  sinopia-codecs)
+                 nil)))
+
 ;;;; Edits
 
 (defun sinopia-test--gen-parts (count)
@@ -446,33 +472,87 @@ Also in a narrowed buffer, and what is outside stays as it was."
 
 (seq-do #'sinopia-law-ert (sinopia-card-laws sinopia-effect))
 
+(defconst sinopia-test--world
+  '(:commands ((("printf" "a") . (ok "a"))
+               (("sh" "-c" "printf b; printf c >&2; exit 3") . (err (exit 3 "b" "c")))))
+  "The world of the plans of `sinopia-test--gen-plan': what its commands answer.
+It is what they answer when they are run, and nobody is there to be asked.")
+
 (defun sinopia-test--gen-plan ()
-  "A generator of plans that print, write and read a few files, and leave."
+  "A generator of plans with every effect: they print, read, write, run and leave.
+Their commands are those of `sinopia-test--world'."
   (let ((path (sinopia-gen-element '("a" "b" "c d")))
-        (text (sinopia-gen-string)))
+        (text (sinopia-gen-string))
+        ;; What was answered is printed, so that it shows.
+        (show (lambda (answer) (list (sinopia-effect-out (format "%S" answer)))))
+        (argv (sinopia-gen-element (seq-map #'car (plist-get sinopia-test--world :commands)))))
     (sinopia-gen-list
      (sinopia-gen-one-of
       (list (sinopia-gen-map #'sinopia-effect-out text)
             (sinopia-gen-map #'sinopia-effect-say text)
             (sinopia-gen-map (lambda (arguments) (apply #'sinopia-effect-write arguments))
                              (sinopia-gen-tuple (list path text)))
-            ;; What was read is printed, and written again somewhere else, so that it shows.
+            ;; What was read is also written, somewhere else: a change inside what follows a reading.
             (sinopia-gen-map
              (pcase-lambda (`(,from ,to))
                (sinopia-effect-read
                 from (lambda (read)
-                       (list (sinopia-effect-out (format "%S" read))
-                             (sinopia-effect-write to (format "%S" read))))))
+                       (append (funcall show read)
+                               (list (sinopia-effect-write to (format "%S" read)))))))
              (sinopia-gen-tuple (list path path)))
+            (sinopia-gen-map (lambda (argv) (sinopia-effect-ask argv show)) argv)
+            (sinopia-gen-map (lambda (argv) (sinopia-effect-run argv show)) argv)
+            (sinopia-gen-map (lambda (argv) (sinopia-effect-live argv show)) argv)
+            (sinopia-gen-map (lambda (text) (sinopia-effect-prompt text show)) text)
             ;; Not often, or little would be done after it.
-            (sinopia-gen-map (lambda (n) (if (< n 14) (sinopia-effect-out "") (sinopia-effect-exit n)))
-                             (sinopia-gen-nat)))))))
+            (sinopia-gen-map (lambda (code) (if code (sinopia-effect-exit code) (sinopia-effect-out "")))
+                             (sinopia-gen-element '(nil nil nil 0 3))))))))
+
+(defun sinopia-test--reached (plan)
+  "The effects that PLAN comes to in `sinopia-test--world', in order.
+Also those of the plans that its readings go on with, and none after an exit."
+  (pcase-let ((`(,state ,read ,write ,run ,prompt) (sinopia-effect--meaning sinopia-test--world)))
+    (named-let next ((plan plan) (state state) (reached nil))
+      (let ((reached (cons (car plan) reached)))
+        (pcase plan
+          ('nil (reverse (cdr reached)))
+          (`((exit ,_) . ,_) (reverse reached))
+          (`((write ,path ,text) . ,rest) (next rest (funcall write state path text) reached))
+          (`((read ,path ,k) . ,rest)
+           (next (append (funcall k (funcall read state path)) rest) state reached))
+          (`((prompt ,_ ,k) . ,rest)
+           (next (append (funcall k (car (funcall prompt state))) rest) state reached))
+          (`((,(or 'ask 'run 'live) ,argv ,k) . ,rest)
+           (next (append (funcall k (funcall run state argv nil nil)) rest) state reached))
+          (`(,_ . ,rest) (next rest state reached)))))))
+
+(defconst sinopia-test--faithful
+  (sinopia-law 'sinopia-effect-perform-is-faithful
+               "Performing does to an empty directory what the meaning does to no files."
+               (list (sinopia-test--gen-plan))
+               (lambda (plan)
+                 (equal (sinopia-test--perform-in-a-directory plan)
+                        (sinopia-effect-denote plan sinopia-test--world))))
+  "The law that ties the two eliminators; all the laws of the plans meet its cases.")
+
+(ert-deftest sinopia-test-plans-come-to-every-effect ()
+  "Each constructor of the effect is reached in some of the cases of the laws.
+A new one that `sinopia-test--gen-plan' does not generate is seen here."
+  (let ((tally (sinopia-law-tally sinopia-test--faithful
+                                  (lambda (plan) (seq-map #'car (sinopia-test--reached plan))))))
+    (should (equal (seq-remove (lambda (tag) (<= 10 (alist-get tag tally 0)))
+                               (seq-map #'car (sinopia-card-intros sinopia-effect)))
+                   nil))))
 
 (defun sinopia-test--perform-in-a-directory (plan)
-  "Do PLAN in a new directory: (OUT ERR CODE FILES), as `sinopia-effect-denote' gives."
+  "Do PLAN in a new directory: (OUT ERR CODE FILES), as `sinopia-effect-denote' gives.
+Nobody answers, even if there is a person at the terminal the tests run in."
   (let ((default-directory (file-name-as-directory (make-temp-file "sinopia-test" t))))
     (unwind-protect
-        (pcase-let ((`(,out ,err ,code . ,_) (sinopia-effect-perform plan)))
+        (pcase-let ((`(,out ,err ,code . ,_)
+                     (cl-letf (((symbol-function 'sinopia-effect--ask-person)
+                                (lambda (state) (cons (sinopia-err 'no-person) state))))
+                       (sinopia-effect-perform plan))))
           (list out err code
                 (seq-map (lambda (file)
                            (cons file (with-temp-buffer
@@ -482,13 +562,7 @@ Also in a narrowed buffer, and what is outside stays as it was."
                          (directory-files default-directory nil "\\`[^.]"))))
       (delete-directory default-directory t))))
 
-(sinopia-law-ert
- (sinopia-law 'sinopia-effect-perform-is-faithful
-              "Performing does to an empty directory what the meaning does to no files."
-              (list (sinopia-test--gen-plan))
-              (lambda (plan)
-                (equal (sinopia-test--perform-in-a-directory plan)
-                       (sinopia-effect-denote plan)))))
+(sinopia-law-ert sinopia-test--faithful)
 
 (defun sinopia-test--denote-later (plan &optional world)
   "What PLAN gives with the eliminator that does not wait, in the meaning of WORLD.
@@ -510,7 +584,8 @@ The world answers at once, so the answer is here when the call is over."
               "Not waiting means what waiting means."
               (list (sinopia-test--gen-plan))
               (lambda (plan)
-                (equal (sinopia-test--denote-later plan) (sinopia-effect-denote plan)))))
+                (equal (sinopia-test--denote-later plan sinopia-test--world)
+                       (sinopia-effect-denote plan sinopia-test--world)))))
 
 (defvar-local sinopia-test--over nil
   "What a plan done later gave, in a list, once it is over.")
@@ -534,7 +609,7 @@ The world answers at once, so the answer is here when the call is over."
                 (equal (cl-letf (((symbol-function 'sinopia-effect-perform)
                                   (lambda (plan &optional _emit) (sinopia-test--later plan))))
                          (sinopia-test--perform-in-a-directory plan))
-                       (sinopia-effect-denote plan)))))
+                       (sinopia-effect-denote plan sinopia-test--world)))))
 
 (ert-deftest sinopia-effect-later-examples ()
   "Commands and a person, with the eliminator that does not wait."
@@ -576,24 +651,42 @@ The world answers at once, so the answer is here when the call is over."
         (while (not sinopia-test--over) (accept-process-output nil 0.05)))
       (should (equal (seq-take (car sinopia-test--over) 3) '("" "" 130))))))
 
+(defun sinopia-test--change-p (effect)
+  "Whether EFFECT changes the world."
+  (and (memq (car effect) '(write run live)) t))
+
+(defun sinopia-test--done (plan)
+  "What PLAN comes to, each effect without the function it goes on with."
+  (seq-map (lambda (effect) (seq-take effect 2)) (sinopia-test--reached plan)))
+
+(defun sinopia-test--cut-p (cut plan words code)
+  "Whether CUT does what PLAN does up to its first change, says it, and leaves.
+The change is said after WORDS, once, and the code is CODE.  A PLAN that comes
+to no change is done whole."
+  (let* ((reached (sinopia-test--reached plan))
+         (change (seq-find #'sinopia-test--change-p reached))
+         (before (seq-take (sinopia-test--done plan)
+                           (or (seq-position reached change #'eq) (length reached)))))
+    (equal (sinopia-test--done cut)
+           (append before
+                   (and change
+                        (list (sinopia-effect-say (concat words (sinopia-effect--words change) "\n"))
+                              (sinopia-effect-exit code)))))))
+
 (seq-do
  #'sinopia-law-ert
  (list
-  (sinopia-law 'sinopia-effect-dry-changes-nothing
-               "A dry plan leaves the files as they were, and prints what the plan did before."
+  (sinopia-law 'sinopia-effect-dry-says-the-first-change
+               "A dry plan does what the plan does up to its first change, says it and stops."
                (list (sinopia-test--gen-plan))
                (lambda (plan)
-                 (pcase-let ((`(,out ,_ ,_ ,files) (sinopia-effect-denote (sinopia-effect-dry plan)))
-                             (`(,whole . ,_) (sinopia-effect-denote plan)))
-                   ;; The texts of the generator do not say "would": at most one change is said.
-                   (pcase (split-string out "would write ")
-                     (`(,before . ,said)
-                      (and (null files) (string-prefix-p before whole) (<= (length said) 1)))))))
-  (sinopia-law 'sinopia-effect-reading-changes-nothing
-               "A plan held to reading leaves the files as they were."
+                 (sinopia-test--cut-p (sinopia-effect-dry plan) plan "would " 0)))
+  (sinopia-law 'sinopia-effect-reading-refuses-the-first-change
+               "A plan held to reading does the same, and leaves with 1."
                (list (sinopia-test--gen-plan))
                (lambda (plan)
-                 (null (nth 3 (sinopia-effect-denote (sinopia-effect-reading plan))))))))
+                 (sinopia-test--cut-p (sinopia-effect-reading plan) plan
+                                      "refused, this only reads: " 1)))))
 
 (sinopia-law-ert
  (sinopia-law 'sinopia-effect-run-each-stops-at-the-first-that-fails
@@ -936,10 +1029,11 @@ SCRIPT is a file, or the text of one to make.  Its standard input is the file
 
 (sinopia-law-ert
  (sinopia-law 'sinopia-effect-predict-changes-nothing
-              "A plan read as its prediction leaves the files as they were."
+              "A plan read as its prediction writes nothing and runs nothing."
               (list (sinopia-test--gen-plan))
               (lambda (plan)
-                (null (nth 3 (sinopia-effect-denote (sinopia-effect-predict plan)))))))
+                (not (seq-some #'sinopia-test--change-p
+                               (sinopia-test--reached (sinopia-effect-predict plan)))))))
 
 (ert-deftest sinopia-effect-predict-examples ()
   (let* ((name (lambda (version) (concat "shop:" version)))
