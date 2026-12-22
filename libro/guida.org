@@ -510,6 +510,7 @@ Metti in =runtimeInputs= ogni programma che compare in un =ask=, in un
 | =giornata: … no lexical-binding: t=              | mancano le due righe in testa allo script                                            |
 | una riga sola su stderr, e codice 1              | lo script ha segnalato un errore: rilancialo con =GIORNATA_DEBUG=1= per il backtrace |
 | =wrong-type-argument sinopia-effect=             | nel piano c'è qualcosa che non è un effetto: di solito un piano dentro un piano      |
+| =wrong-type-argument sinopia-edit-p=             | le sostituzioni non sono in ordine, o si toccano: mettile insieme con =sinopia-edit-merge= |
 
 L'ultimo capita a tutti. Un piano è una lista piatta di effetti: quando
 ne metti insieme due usa =append=, non =list=.

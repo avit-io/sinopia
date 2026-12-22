@@ -15,6 +15,9 @@
 ;;
 ;; Edits of the same snapshot that do not overlap can be put together, in any order:
 ;; `sinopia-edit-merge'.
+;;
+;; An edit is a list, and a list can be built by anyone: `sinopia-edit-p' says whether one is an
+;; edit, and the two eliminators ask it before they take anything apart.
 
 ;;; Code:
 
@@ -82,6 +85,19 @@ said."
                      (list one other))))
             (seq-mapn #'list edit (cdr edit))))
 
+(defun sinopia-edit-p (value)
+  "Whether VALUE is an edit: replacements in order, none touching the next.
+Each is a list (BEG END NEW): two positions, BEG no greater than END, and a
+string.  It is what `sinopia-edit' and `sinopia-edit-merge' build."
+  (and (proper-list-p value)
+       (seq-every-p (lambda (replacement)
+                      (pcase replacement
+                        (`(,(and beg (pred integerp)) ,(and end (pred integerp)) ,(pred stringp))
+                         (<= beg end))))
+                    value)
+       ;; Replacements out of order clash too: the end of one is past the beginning of the next.
+       (not (sinopia-edit--clash value))))
+
 (defun sinopia-edit-merge (one other)
   "Put the edits ONE and OTHER, of the same snapshot, together: a result.
 It is (ok EDIT), or (err (overlap A B)) if the replacements A and B clash."
@@ -91,14 +107,23 @@ It is (ok EDIT), or (err (overlap A B)) if the replacements A and B clash."
         (sinopia-err (cons 'overlap clash))
       (sinopia-ok edit))))
 
+(defun sinopia-edit--checked (value)
+  "VALUE if it is an edit; otherwise (wrong-type-argument sinopia-edit-p VALUE).
+Building an edit checks nothing, a list is a list: who takes one apart asks,
+as `car' asks whether it was given a list."
+  (if (sinopia-edit-p value)
+      value
+    (signal 'wrong-type-argument (list 'sinopia-edit-p value))))
+
 (defun sinopia-edit-denote (edit text &optional start)
   "What EDIT means: the string that TEXT becomes.
-START is the position of the first character of TEXT, 1 if not given."
+START is the position of the first character of TEXT, 1 if not given.
+What is not an edit is refused: see `sinopia-edit-p'."
   (let ((start (or start 1)))
     ;; From the last replacement to the first, so that the positions still hold.
     (seq-reduce (pcase-lambda (string `(,beg ,end ,new))
                   (concat (substring string 0 (- beg start)) new (substring string (- end start))))
-                (reverse edit)
+                (reverse (sinopia-edit--checked edit))
                 text)))
 
 ;;;; The effect
@@ -106,14 +131,16 @@ START is the position of the first character of TEXT, 1 if not given."
 (defun sinopia-edit-apply (edit)
   "Do EDIT to the current buffer.
 This is where the buffer changes, and only here.  The point stays on its text,
-and if something goes wrong halfway nothing has changed."
-  (atomic-change-group
-    (save-excursion
-      (seq-do (pcase-lambda (`(,beg ,end ,new))
-                (goto-char beg)
-                (delete-region beg end)
-                (insert new))
-              (reverse edit)))))
+and if something goes wrong halfway nothing has changed.  What is not an edit
+is refused before anything changes: see `sinopia-edit-p'."
+  (let ((edit (sinopia-edit--checked edit)))
+    (atomic-change-group
+      (save-excursion
+        (seq-do (pcase-lambda (`(,beg ,end ,new))
+                  (goto-char beg)
+                  (delete-region beg end)
+                  (insert new))
+                (reverse edit))))))
 
 (defun sinopia-edit-command (plan)
   "Read the buffer, compute, change it: PLAN takes the snapshot and gives the edit."

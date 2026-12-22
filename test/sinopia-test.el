@@ -413,6 +413,82 @@ Also in a narrowed buffer, and what is outside stays as it was."
                    (primitive-undo 1 buffer-undo-list)
                    (equal (buffer-string) text))))))
 
+(defun sinopia-test--gen-broken-edit ()
+  "A generator of (TEXT VALUE WHY): VALUE is an edit of TEXT, broken as WHY says.
+WHY is `shape', `order' or `overlap'.  It is nil when there was nothing to
+break, as the order of one replacement: then VALUE is an edit still."
+  (sinopia-gen-bind
+   ;; Long enough for more than one replacement, or there is no order to break.
+   (sinopia-gen-map (lambda (text) (concat "abcdef" text)) (sinopia-gen-string))
+   (lambda (text)
+     (sinopia-gen-map
+      (pcase-lambda (`(,edit ,break ,junk)) (cons text (funcall break edit junk)))
+      (sinopia-gen-tuple
+       (list (sinopia-gen-edit text)
+             (sinopia-gen-element
+              (list (lambda (edit _) (list (reverse edit) (and (cdr edit) 'order)))
+                    (lambda (edit _)
+                      (list (append (cdr edit) (seq-take edit 1)) (and (cdr edit) 'order)))
+                    ;; The last one again: twice at the same place.
+                    (lambda (edit _) (list (append edit (last edit)) (and edit 'overlap)))
+                    ;; One more, that begins before the last one ends.
+                    (lambda (edit _)
+                      (pcase (car (last edit))
+                        (`(,_ ,end ,_)
+                         (list (append edit (list (list (1- end) (1+ end) "x"))) 'overlap))
+                        (_ (list edit nil))))
+                    (lambda (edit junk) (list (append edit (list junk)) 'shape))
+                    (lambda (edit junk) (list (cons junk edit) 'shape))
+                    (lambda (_ junk) (list junk 'shape))))
+             ;; None is a replacement, and none a list of them.
+             (sinopia-gen-element
+              '(3 "a" a (1) (1 2) (2 1 "x") (1 2 x) (a 2 "x") (1 "2" "x") (1 2 "x" y)))))))))
+
+(defconst sinopia-test--edit-out
+  (sinopia-law 'sinopia-edit-out
+               "What is not an edit is refused by its eliminators, and the buffer stays as it was."
+               (list (sinopia-test--gen-broken-edit))
+               (pcase-lambda (`(,text ,value ,why))
+                 (let ((refusal (list 'wrong-type-argument 'sinopia-edit-p value)))
+                   (if (not why)
+                       (sinopia-edit-p value)
+                     (and (not (sinopia-edit-p value))
+                          (equal (condition-case condition
+                                     (progn (sinopia-edit-denote value text) 'denoted)
+                                   (wrong-type-argument condition))
+                                 refusal)
+                          (with-temp-buffer
+                            (insert text)
+                            (and (equal (condition-case condition
+                                            (progn (sinopia-edit-apply value) 'applied)
+                                          (wrong-type-argument condition))
+                                        refusal)
+                                 (equal (buffer-string) text))))))))
+  "The check of the type of an edit, where one leaves it.
+What is not one is known from how it was broken, not from `sinopia-edit-p'.")
+
+(seq-do
+ #'sinopia-law-ert
+ (list
+  (sinopia-law 'sinopia-edit-in
+               "What is built as an edit is one: none, a replacement, a merge that went well."
+               (list (sinopia-test--gen-parts 2))
+               (pcase-lambda (`(,_ ,one ,other))
+                 (and (sinopia-edit-p sinopia-edit-none)
+                      (sinopia-edit-p one)
+                      (sinopia-edit-p other)
+                      (pcase (sinopia-edit-merge one other)
+                        (`(ok ,edit) (sinopia-edit-p edit))))))
+  sinopia-test--edit-out))
+
+(ert-deftest sinopia-edit-out-meets-what-is-not-an-edit ()
+  "The cases of the law out are broken in each way; and some are not."
+  (let ((tally (sinopia-law-tally sinopia-test--edit-out
+                                  (pcase-lambda (`(,_ ,_ ,why)) (list why)))))
+    (should (equal (seq-remove (lambda (why) (<= 10 (alist-get why tally 0)))
+                               '(shape order overlap nil))
+                   nil))))
+
 (ert-deftest sinopia-edit-denote-examples ()
   (should (equal (sinopia-edit-denote sinopia-edit-none "abcd") "abcd"))
   (should (equal (sinopia-edit-denote (sinopia-edit 2 4 "X") "abcd") "aXd"))

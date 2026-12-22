@@ -176,6 +176,7 @@ sinopia-snapshot      : &key text start point region mode → Snapshot   ; puro
 sinopia-snapshot-read : → Snapshot                    ; l'unico ingresso
 sinopia-edit          : beg × end × String → Edit
 sinopia-edit-none     : Edit
+sinopia-edit-p        : valore → Bool                 ; in ordine, e non si toccano
 sinopia-edit-merge    : Edit × Edit → Result Edit     ; err se si toccano
 sinopia-edit-denote   : Edit × String × [start] → String   ; il significato
 sinopia-edit-apply    : Edit → effetto                ; l'unica uscita
@@ -185,6 +186,12 @@ sinopia-gen-edit      : String × [start] → Gen Edit
 
 Leggi:
 
+- dentro e fuori: ciò che =sinopia-edit=, =none= e un =merge= riuscito
+  costruiscono è un edit; ciò che non lo è (sostituzioni fuori ordine, che
+  si toccano, o che non sono sostituzioni) =denote= e =apply= lo rifiutano
+  con =(wrong-type-argument sinopia-edit-p valore)=, e il buffer resta
+  com'era. Un edit è una lista, e una lista la costruisce chiunque: lo
+  chiede chi lo smonta, come nell'idea, punto 1
 - monoide parziale commutativo: =none= neutro, =merge= associativo e
   commutativo; un edit non vuoto non si fonde con sé stesso
 - fedeltà: =(buffer-string)= dopo =apply e= è =(denote e (buffer-string))=
