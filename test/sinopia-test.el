@@ -281,6 +281,77 @@ it, it breaks.  Out says so; the other laws see only numbers."
   (should (equal (sinopia-codec-read sinopia-lines "a\n\nb\n") '(ok ("a" "" "b"))))
   (should (equal (car (sinopia-codec-read sinopia-lines "a\nb")) 'err)))
 
+(defconst sinopia-test--deep "/r/c/d/e/f/g/h/i/j/k/l/m/"
+  "A directory deep enough that no path of the tests climbs out of it to the root.
+Its names are not those of the paths: so two paths are the same file from
+there only if they are from anywhere.")
+
+(defun sinopia-test--file (path)
+  "The file that Emacs opens for PATH from `sinopia-test--deep'; nil at its borders.
+The borders are its own: a name that begins with two slashes, which POSIX lets
+mean something else, and one that climbs above the root."
+  (let ((file (expand-file-name path sinopia-test--deep)))
+    (and (not (string-prefix-p "//" path))
+         (not (string-match-p "\\`//\\|\\`/\\.\\.\\(/\\|\\'\\)" file))
+         file)))
+
+(defun sinopia-test--gen-path ()
+  "A generator of paths: names, dots and nothing, with slashes between."
+  (sinopia-gen-map (lambda (names) (string-join names "/"))
+                   (sinopia-gen-list (sinopia-gen-element '("a" "b" "." ".." "" "a" "b")))))
+
+(defconst sinopia-test--path-normal
+  (sinopia-law 'sinopia-path-normal-is-the-file-that-emacs-opens
+               "Two paths have the same normal form exactly when Emacs opens the same file.
+And the normal form of a path is the same file as the path."
+               (list (sinopia-gen-bind
+                      (sinopia-test--gen-path)
+                      (lambda (path)
+                        ;; The other is often another spelling of the same, or it would never be.
+                        (sinopia-gen-map
+                         (pcase-lambda (`(,spell ,other)) (list path (funcall spell path other)))
+                         (sinopia-gen-tuple
+                          (list (sinopia-gen-element
+                                 (list (lambda (_ other) other)
+                                       (lambda (path _) (concat "./" path))
+                                       (lambda (path _) (concat "b/../" path))
+                                       (lambda (path _) (string-replace "/" "//" path))
+                                       (lambda (path _) (string-replace "/" "/./" path))
+                                       (lambda (path _) (concat path "/."))))
+                                (sinopia-test--gen-path)))))))
+               (pcase-lambda (`(,one ,other))
+                 (let ((file (sinopia-test--file one))
+                       (other-file (sinopia-test--file other)))
+                   (or (not file)
+                       (not other-file)
+                       ;; The normal form is a spelling of the same file too.
+                       (and (equal (sinopia-test--file (sinopia-path-normal one)) file)
+                            (eq (equal (sinopia-path-normal one) (sinopia-path-normal other))
+                                (equal file other-file)))))))
+  "What `sinopia-path-normal' is: the name of a file, as Emacs takes it.")
+
+(sinopia-law-ert sinopia-test--path-normal)
+
+(ert-deftest sinopia-path-normal-meets-the-same-file-and-another ()
+  "The law meets two spellings of one file, two files, and little of what it leaves out."
+  (let ((tally (sinopia-law-tally
+                sinopia-test--path-normal
+                (pcase-lambda (`(,one ,other))
+                  (let ((file (sinopia-test--file one))
+                        (other-file (sinopia-test--file other)))
+                    (list (cond ((not (and file other-file)) 'border)
+                                ((equal one other) 'equal)
+                                ((equal file other-file) 'same)
+                                (t 'another))))))))
+    (should (<= 20 (alist-get 'same tally 0)))
+    (should (<= 20 (alist-get 'another tally 0)))
+    (should (<= (alist-get 'border tally 0) 20))))
+
+(ert-deftest sinopia-path-normal-examples ()
+  (should (equal (seq-map #'sinopia-path-normal
+                          '("a" "./a" "b/../a" "a//b" "a/." "a/" "/a/./b/../c" "../a" "a/.." "" "." "/" "./"))
+                 '("a" "a" "a" "a/b" "a" "a/" "/a/c" "../a" "." "." "." "/" "./"))))
+
 (defconst sinopia-test--flags '((a flag "all of them") (b value "where to"))
   "The options of the examples.")
 
@@ -578,7 +649,10 @@ Their commands are those of `sinopia-test--world'.  USES are the functions that
 make, of what a command that changes answered, the plan that follows it: one of
 them is taken for each.  Without them, as after every other answer, the answer
 is printed, and at times written in a file."
-  (let* ((path (sinopia-gen-element '("a" "b" "c d")))
+  (let* (;; Three files, each also by another spelling of its name.
+         (path (sinopia-gen-element '("a" "./a" "b/../a" "b" ".//b" "c d")))
+         ;; One reads also what is no file: a name that ends with a slash is a directory.
+         (read (sinopia-gen-element '("a" "./a" "b/../a" "a/." "a/" "b" ".//b" "c d" "./c d")))
          (text (sinopia-gen-string))
          (argv (sinopia-gen-element (seq-map #'car (plist-get sinopia-test--world :commands))))
          ;; What was answered is printed, so that it shows.
@@ -599,7 +673,7 @@ is printed, and at times written in a file."
             (sinopia-gen-map #'sinopia-effect-say text)
             (sinopia-gen-map (lambda (arguments) (apply #'sinopia-effect-write arguments))
                              (sinopia-gen-tuple (list path text)))
-            (funcall going #'sinopia-effect-read path after)
+            (funcall going #'sinopia-effect-read read after)
             (funcall going #'sinopia-effect-ask argv after)
             (funcall going #'sinopia-effect-run argv used)
             (funcall going #'sinopia-effect-live argv used)
@@ -921,6 +995,15 @@ follows an answer."
                    '("12" "" 3 (("a" . "new") ("b" . "B")))))
     (should (equal (car (sinopia-effect-denote (list (sinopia-effect-read "a" show))))
                    "(err (file-missing \"a\"))"))
+    ;; A file is one by whatever spelling of its path: in the world, read, and written.
+    (should (equal (sinopia-effect-denote
+                    (list (sinopia-effect-read "a" show)
+                          (sinopia-effect-write "b/../a" "new")
+                          (sinopia-effect-read ".//a" show)
+                          ;; With a slash at its end it is a directory, and no file.
+                          (sinopia-effect-read "a/" show))
+                    '(:files (("./a" . "old"))))
+                   '("(ok \"old\")(ok \"new\")(err (file-missing \"a/\"))" "" 0 (("a" . "new")))))
     (should (equal (car (sinopia-effect-denote
                          (list (sinopia-effect-run '("git" "ls-files") show)
                                (sinopia-effect-run '("git" "status") show))
