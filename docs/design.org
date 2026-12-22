@@ -326,9 +326,17 @@ domande le fa; ogni cambiamento lo dice, come =dry=, e non lo fa: dopo
 un =write= prosegue, dopo un =run= o un =live= prosegue come se il
 comando fosse riuscito. Ciò che il piano stampa allora è ciò
 che stamperebbe, se ciò che segue un cambiamento dipende dal suo esito e
-non da ciò che ha stampato. Un piano che stampa ciò che un cambiamento
-ha stampato non è prevedibile: lo dice, ed esce con 1. Non sempre se ne
-accorge: vedi i limiti.
+non da ciò che ha stampato.
+
+Che cosa un cambiamento ha stampato non lo sa nessuno. Al suo posto il
+piano riceve un valore che non è un testo: un simbolo che nessun altro
+ha, come il nome di un segreto. Non è una stringa con dentro un segnale,
+che una funzione sulle stringhe trasformerebbe in un'altra senza dire
+niente (punto 2 dell'idea): chi smonta un testo lo rifiuta, come =car=
+rifiuta un numero. Un piano che lo usa non è prevedibile: =predict= lo
+dice, ed esce con 1. Lo usa se lo stampa, se ci nomina un file o un
+comando, se lo smonta come un testo (=upcase=, =length=, =concat=).
+Tenerlo in un file non è usarlo, finché il file non si legge e si usa.
 
 Più comandi in fila sono =sinopia-effect-run-each=: li esegue in ordine
 e poi prosegue; al primo che non riesce non ne esegue altri, e prosegue
@@ -355,7 +363,8 @@ Legge:
   scrive niente e non esegue niente
 - previsione: dove i comandi riescono, =predict= stampa ciò che il piano
   stampa; oppure dice che non è prevedibile, e ciò che ha stampato fin lì
-  è ciò che il piano stampa per primo
+  è ciò che il piano stampa per primo. Ciò che sta al posto di quello che
+  un cambiamento ha stampato non si mostra mai
 
 I casi di queste leggi arrivano a ogni costruttore, anche dentro i piani
 con cui le letture proseguono: lo prova un test, che vede un costruttore
@@ -452,10 +461,10 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
 - Il fold controlla il costruttore di un effetto, non i suoi campi:
   =(write "a" 3)= e =(exit boh)= hanno un significato. I campi di una
   somma non hanno tipo (vedi sopra).
-- =predict= riconosce ciò che un cambiamento ha stampato da un testo che
-  mette al suo posto. Se il piano ne fa un altro testo o un numero
-  (=upcase=, =length=) e stampa quello, la previsione è sbagliata e non lo
-  dice. C'è un esempio nei test, dichiarato.
+- =predict= non vede una domanda su ciò che un cambiamento ha stampato:
+  a =stringp=, =equal= e =string== si risponde no, qualunque cosa il
+  comando stamperebbe, e ciò che il piano stampa dopo può non essere ciò
+  che stamperebbe. C'è un esempio nei test, dichiarato.
 - I testi sono UTF-8. L'uscita di un comando arriva al piano intera,
   quando ha finito, anche se in diretta la si è vista prima: niente flusso
   fra processi, niente parallelismo. Una pipeline su gigabyte resta alla
