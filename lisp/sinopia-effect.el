@@ -120,6 +120,12 @@ One more would be 0 to who waits for it.")
   (prompt (text sinopia-effect--text) (k sinopia-effect--then))
   (exit (code sinopia-effect--code)))
 
+(defconst sinopia-effect-stdin "/dev/stdin"
+  "The path that reads as what the script is given on its standard input.
+A script that wants it asks for it, with `sinopia-effect-read': one that does
+not ask leaves it where it is.  In `sinopia-effect-denote' it is a file like
+the others, with this path.")
+
 ;;;; What each effect does
 
 (defconst sinopia-effect-kinds
@@ -562,12 +568,6 @@ the commands print is not kept."
                      (`(err ,reason) (funcall failed argv reason)))))))))
 
 ;;;; The effect
-
-(defconst sinopia-effect-stdin "/dev/stdin"
-  "The path that reads as what the script is given on its standard input.
-A script that wants it asks for it, with `sinopia-effect-read': one that does
-not ask leaves it where it is.  In `sinopia-effect-denote' it is a file like
-the others, with this path.")
 
 (defun sinopia-effect--read-file (_state path)
   "The text of the file PATH as a result; see `sinopia-effect-denote'.
