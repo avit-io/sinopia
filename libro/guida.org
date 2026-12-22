@@ -17,7 +17,7 @@ per riga.
 
 * Averla a portata
 
-Con =lisp/= nel =load-path=, o con il pacchetto installato (il [[file:../README.md][README]]
+Con =lisp/= nel =load-path=, o con il pacchetto installato (il [[https://github.com/avit-io/sinopia/blob/main/README.md][README]]
 dice come), basta una riga:
 
 #+begin_src emacs-lisp :eval no
