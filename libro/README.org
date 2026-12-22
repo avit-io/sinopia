@@ -1,6 +1,7 @@
 #+title: Sotto il colore
 #+subtitle: Emacs Lisp letto da dove si entra e da dove si esce
 #+property: header-args:emacs-lisp :results value verbatim :lexical yes
+#+repository: https://github.com/avit-io/sinopia
 
 La sinopia è il disegno in terra rossa che il frescante traccia
 sull'arriccio. Poi ci stende sopra l'intonaco, e il disegno non si vede

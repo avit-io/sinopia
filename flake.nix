@@ -2,8 +2,8 @@
   description = "Sinopia: Emacs Lisp read by its introducers and eliminators, with laws as tests";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
-  # Ocra, the visual language of avit-io, for the colours of the site. As source, without
-  # evaluating its flake.
+  # Ocra, the visual language of avit-io, which writes the site. As source, without evaluating
+  # its flake.
   inputs.ocra = { url = "github:avit-io/ocra"; flake = false; };
 
   outputs = { self, nixpkgs, ocra }:
@@ -12,21 +12,9 @@
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; overlays = [ self.overlays.default ]; };
 
-      # The site: the book (libro/), a page a chapter, with Org's own HTML export, in the colours
-      # of Ocra (make site). It needs only Emacs: nothing is evaluated, the answers are in the files.
-      site = pkgs.runCommand "sinopia-site"
-        {
-          nativeBuildInputs = [ pkgs.emacs-nox pkgs.gnumake ];
-          src = pkgs.lib.fileset.toSource {
-            root = ./.;
-            fileset = pkgs.lib.fileset.unions [ ./libro ./site ./tools/sito.el ./Makefile ];
-          };
-        } ''
-        export HOME=$TMPDIR
-        cp -r $src src && chmod -R u+w src && cd src
-        make site OCRA=${ocra}/lisp
-        cp -r _build/sinopia $out
-      '';
+      # The site: the book (libro/), a page a chapter, as Ocra writes a folder of Org. Nothing is
+      # evaluated: the answers are in the files.
+      site = import "${ocra}/nix/libro.nix" pkgs { name = "sinopia"; src = ./libro; };
     in
     {
       # For those who want Sinopia in their own Emacs: it joins the packages of every Emacs, so

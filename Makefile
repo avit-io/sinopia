@@ -21,10 +21,7 @@ compile:
 	  -f batch-byte-compile lisp/*.el
 	rm -f lisp/*.elc
 
-# The site, in _build/sinopia: the book, a page a chapter, with Org's own HTML export
-# (tools/sito.el), in the colours of Ocra, which ocra writes.
+# The site, in _build/sinopia: the book, a page a chapter, as Ocra writes a folder of Org.
 site:
-	mkdir -p _build/sinopia
-	$(EMACS) --batch -Q -L $(OCRA) -l ocra -f ocra-batch css > _build/sinopia/ocra.css
-	$(EMACS) --batch -Q -l tools/sito.el -f sinopia-sito-build
+	$(EMACS) --batch -Q -L $(OCRA) -l ocra-libro -f ocra-libro-batch libro _build/sinopia
 	@echo "Open _build/sinopia/index.html"
