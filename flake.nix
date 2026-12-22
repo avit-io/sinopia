@@ -62,6 +62,10 @@
           '';
         };
 
+      # The skills for who writes code with Sinopia, by name: each the folder of a SKILL.md. Another
+      # repository takes them with github:avit-io/taccuino.
+      lib.skills.law-first = ./.agents/skills/law-first;
+
       packages.${system} = {
         default = pkgs.emacs-nox.pkgs.sinopia;
 
