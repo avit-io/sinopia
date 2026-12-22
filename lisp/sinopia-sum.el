@@ -203,24 +203,49 @@ A unibyte string of raw bytes is not one.")
 
 ;;;; Sums of one's own
 
+(defun sinopia-card-of (name pred gen)
+  "The card NAME of the values that PRED takes, which GEN generates.
+It has one way in, which is the value itself, and leaving gives it back: a type
+that is a predicate and nothing more, as that of the texts or of the even
+numbers.  PRED answers for any value, without an error.  It is what a field of a
+sum is of: see `sinopia-data'."
+  (sinopia-card :name name
+                :pred pred
+                :intros (list (list 'value (list gen) #'identity))
+                :split (lambda (value) (list 0 value))))
+
 (defun sinopia-data (name constructors &optional functions)
   "The card of the sum NAME with CONSTRUCTORS, each a list (TAG FIELD ...).
 A value of the sum is the list (TAG ARGUMENT ...), as in Bottega.
 FUNCTIONS, one for each constructor, are the introducers; without them each
 builds its list.
-Each field is generated as any value."
-  ;; ponytail: give the fields generators when a law needs to know more about them.
-  (let ((tags (seq-map #'car constructors)))
+A FIELD is a name, and then it is any value; or a list (NAME CARD), and then it
+is of the type of CARD: the predicate of the sum asks it of the predicate of
+CARD, and it is generated as CARD generates.  So who leaves the sum by
+`sinopia-case' is refused a value with a field that is not of its type."
+  (let ((tags (seq-map #'car constructors))
+        (card-of (lambda (field) (and (consp field) (nth 1 field)))))
     (sinopia-card
      :name name
      :pred (lambda (value)
              (and (proper-list-p value)
                   (let ((constructor (assq (car value) constructors)))
-                    (and constructor (= (length value) (length constructor))))))
+                    (and constructor
+                         (= (length value) (length constructor))
+                         (seq-every-p #'identity
+                                      (seq-mapn (lambda (field argument)
+                                                  (let ((card (funcall card-of field)))
+                                                    (or (not card)
+                                                        (and (funcall (sinopia-card-pred card) argument)
+                                                             t))))
+                                                (cdr constructor) (cdr value)))))))
      :intros (seq-map-indexed
               (pcase-lambda (`(,tag . ,fields) index)
                 (list tag
-                      (seq-map (lambda (_) (sinopia-gen-any)) fields)
+                      (seq-map (lambda (field)
+                                 (let ((card (funcall card-of field)))
+                                   (if card (sinopia-card-gen card) (sinopia-gen-any))))
+                               fields)
                       (or (nth index functions) (lambda (&rest arguments) (cons tag arguments)))))
               constructors)
      :split (lambda (value) (cons (seq-position tags (car value)) (cdr value))))))
@@ -228,25 +253,36 @@ Each field is generated as any value."
 (defmacro sinopia-defdata (name &rest constructors)
   "Define the sum NAME with CONSTRUCTORS, each (TAG FIELD ...).
 Each constructor becomes the function NAME-TAG, which builds the list
-\(TAG ARGUMENT ...), and NAME becomes a constant, the card of the sum.  It is a
-macro so that the constructors are functions with a name, which can be looked
-up and found."
+\(TAG ARGUMENT ...), and NAME becomes a constant, the card of the sum.  A FIELD
+is a name, or (NAME CARD) with CARD a form that gives the card it is of: see
+`sinopia-data'.  It is a macro so that the constructors are functions with a
+name, which can be looked up and found."
   (declare (indent 1))
-  `(progn
-     ,@(seq-map (pcase-lambda (`(,tag . ,fields))
-                  `(defun ,(intern (format "%s-%s" name tag)) ,fields
-                     ,(format "The `%s' of the sum `%s'.\nIt is the list %S."
-                              tag name (cons tag (seq-map (lambda (field)
-                                                            (intern (upcase (symbol-name field))))
-                                                          fields)))
-                     (list ',tag ,@fields)))
-                constructors)
-     (defconst ,name
-       (sinopia-data ',name ',constructors
-                     (list ,@(seq-map (lambda (constructor)
-                                        `#',(intern (format "%s-%s" name (car constructor))))
-                                      constructors)))
-       ,(format "The card of the sum `%s'." name))))
+  (let ((field-name (lambda (field) (if (consp field) (car field) field))))
+    `(progn
+       ,@(seq-map (pcase-lambda (`(,tag . ,fields))
+                    (let ((names (seq-map field-name fields)))
+                      `(defun ,(intern (format "%s-%s" name tag)) ,names
+                         ,(format "The `%s' of the sum `%s'.\nIt is the list %S."
+                                  tag name (cons tag (seq-map (lambda (field)
+                                                                (intern (upcase (symbol-name field))))
+                                                              names)))
+                         (list ',tag ,@names))))
+                  constructors)
+       (defconst ,name
+         (sinopia-data ',name
+                       (list ,@(seq-map (pcase-lambda (`(,tag . ,fields))
+                                          `(list ',tag
+                                                 ,@(seq-map (lambda (field)
+                                                              (pcase field
+                                                                (`(,field ,card) `(list ',field ,card))
+                                                                (_ `',field)))
+                                                            fields)))
+                                        constructors))
+                       (list ,@(seq-map (lambda (constructor)
+                                          `#',(intern (format "%s-%s" name (car constructor))))
+                                        constructors)))
+         ,(format "The card of the sum `%s'." name)))))
 
 ;;;; The result: a value, or the reason there is none
 
