@@ -1,11 +1,13 @@
 ---
 name: law-first
-description: How to change code that has laws as tests, written with Sinopia in Emacs Lisp - the word, the red law, the code, the green law. Use it to fix a bug, add a feature or refactor in a repository that uses sinopia-law, and when someone asks for a law, a property test or a counterexample (una legge, un controesempio, legge rossa, legge verde).
+description: How to change code that has laws as tests, written with Sinopia in Emacs Lisp - the word, the red law, the code, the green law. Use it to fix a bug or add a feature in a repository that uses sinopia-law, and when someone asks for a law, a property test or a counterexample (una legge, un controesempio, legge rossa, legge verde).
 ---
 
 # Law first
 
-A change goes in this order. Do not write the code before step 3.
+A change goes in this order. Do not write the code before step 3. If nothing has to behave in a new
+way, it is a refactoring: use the skill `refactoring`. If the code is not ready for the change, that
+comes first, apart.
 
 1. **The word.** If the change needs a new concept, name it where the project keeps its words, and
    use that word everywhere. If it needs none, go on.
