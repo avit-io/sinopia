@@ -744,11 +744,13 @@ The world answers at once, so the answer is here when the call is over."
   (pcase-let* ((`(,state ,read ,write ,run ,prompt) (sinopia-effect--meaning world))
                (`(,out ,err ,code (,files . ,_))
                 (catch 'sinopia-test-over
-                  (sinopia-effect--fold-later
+                  (sinopia-effect--loop
                    plan state read write
+                   ;; By the function, and nil: as a world that answers later, but at once.
                    (lambda (state command emit told then)
-                     (funcall then (funcall run state command emit told)))
-                   (lambda (state then) (funcall then (funcall prompt state)))
+                     (funcall then (funcall run state command emit told))
+                     nil)
+                   (lambda (state then) (funcall then (funcall prompt state)) nil)
                    #'ignore (lambda () t)
                    (lambda (result) (throw 'sinopia-test-over result))))))
     (list out err code files)))
@@ -784,6 +786,15 @@ The world answers at once, so the answer is here when the call is over."
                                   (lambda (plan &optional _emit) (sinopia-test--later plan))))
                          (sinopia-test--perform-in-a-directory plan))
                        (sinopia-effect-denote plan sinopia-test--world)))))
+
+(ert-deftest sinopia-effect-perform-later-takes-a-long-plan ()
+  "Done without waiting, a plan may be as long as one that waits.
+Also where every answer comes at once: a command that cannot be started, a
+question that nobody answers."
+  (dolist (effect (list (sinopia-effect-out "x")
+                        (sinopia-effect-ask '("/no/such/command") #'ignore)
+                        (sinopia-effect-prompt "? " #'ignore)))
+    (should (equal (nth 2 (sinopia-test--later (make-list 3000 effect))) 0))))
 
 (ert-deftest sinopia-effect-later-examples ()
   "Commands and a person, with the eliminator that does not wait."

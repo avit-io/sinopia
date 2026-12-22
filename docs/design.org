@@ -242,6 +242,8 @@ Input  = argv, cwd, env                     ; valore, prima di ogni lettura
 sinopia-effect-denote  : Plan × [World] → (out err codice files)   ; il significato
 sinopia-effect-perform : Plan × [emit] → (out err codice nil)      ; l'uscita, aspettando
 sinopia-effect-perform-later : Plan × then × [emit] × [prompt] → buffer   ; l'uscita, senza aspettare
+sinopia-effect-fold    : Plan × stato × leggi × scrivi × esegui × chiedi × [emit] → (out err codice stato)
+                                                         ; il fold, in un mondo fatto di funzioni
 sinopia-effect-told    : canali × comando → comando      ; che cosa racconta mentre arriva
 sinopia-effect-kind    : Effect → says | reads | changes | leaves   ; che cosa fa
 sinopia-effect-instead : Plan × (Effect → Plan) × [Effect → Bool] → Plan   ; al primo che prende
@@ -259,14 +261,21 @@ Il significato e l'esecuzione sono lo stesso fold su quattro funzioni
 con cui una lettura prosegue va prima del resto; =exit= lascia il resto
 non fatto.
 
-Il fold è scritto due volte. =perform= aspetta ogni comando, e va bene
-per uno script. Dentro Emacs una persona lavora mentre il piano va:
-=perform-later= non aspetta, prosegue quando un comando finisce, e dà la
-risposta a una funzione; uccidere il suo buffer ferma il piano, con
-codice 130. Le sue funzioni =esegui= e =chiedi= prendono per ultima la
-funzione a cui va la risposta, e per questo il suo fold è un altro
-(=--fold-later=). Che i due facciano lo stesso lo dicono due leggi, non
-il codice: vedi i limiti.
+Il fold è scritto una volta. Che cosa fa ogni effetto lo dice un passo
+solo (=--step=): fa il primo effetto del piano fin dove si fa senza
+aspettare, e dice come il piano prosegue. Intorno c'è un ciclo solo
+(=--loop=), e i modi di percorrere un piano sono quel ciclo in due
+mondi. Uno risponde subito, e il ciclo va avanti senza scendere di un
+livello: è =sinopia-effect-fold=, e =denote= e =perform= sono lui, in un
+mondo di alist e sul disco. L'altro risponde dopo, a una funzione: è
+=perform-later=, per un piano dentro Emacs, dove una persona lavora
+mentre un comando va; uccidere il suo buffer ferma il piano, con codice
+130. Anche lì ciò che c'è subito si dà subito: un comando che non parte,
+una domanda a cui nessuno risponde.
+
+=sinopia-effect-fold= è pubblico per chi ha un mondo che calcola ciò che
+risponde, e non lo sa dire con una alist.
+
 =perform= consegna a =emit= ciò che si stampa, man mano: uno script lo
 stampa subito, e un errore a metà non si porta via ciò che era già uscito.
 
@@ -468,14 +477,13 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
   esiste finché non la si fa. Non si confronta con =equal= e non si
   mostra per intero: =dry= si ferma al primo cambiamento, perché ciò che
   viene dopo può dipendere dalla sua risposta.
-- In =--fold= =next= dev'essere una chiamata di coda, o un piano lungo
-  scende quanto è lungo: per questo lì non ci sono =or= né guardie di
-  =pcase=. In =--fold-later= lo è per ciò che non aspetta (=out=, =say=,
-  =write=, =read=); un comando o una domanda che rispondono subito, senza
-  che Emacs torni al suo ciclo, scendono di un livello ciascuno. Capita
-  con un comando che non parte e con una domanda a cui nessuno risponde:
-  qualche decina in fila, e il piano finisce con =excessive-lisp-nesting=.
-  Le leggi che legano i due fold non lo vedono: i loro piani sono corti.
+- Nel ciclo =next= dev'essere una chiamata di coda, o un piano lungo
+  scende quanto è lungo: per questo intorno a lui c'è =cond= e non
+  =pcase=. Lo è per tutto ciò che risponde subito. Una risposta che
+  arriva alla sua funzione mentre la chiamata è ancora in corso scende di
+  un livello: capita con un =prompt= dato a =perform-later= che risponde
+  senza aspettare, e allora qualche decina di domande in fila bastano per
+  =excessive-lisp-nesting=.
 - Il significato non sa da dove si parte e non ha cartelle. Un percorso
   relativo e uno assoluto restano due file, anche quando sul disco sono
   uno; scrivere =d/f= vuol dire sempre riuscirci, e sul disco no se =d=
