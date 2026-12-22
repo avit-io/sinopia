@@ -50,11 +50,17 @@ sinopia-gen-bind    : Gen A × (A → Gen B) → Gen B
 
 sinopia-law         : nome × doc × List Gen × (A… → Bool) → Law
 sinopia-law-check   : Law × [n] → Maybe (List argomento)   ; nil, o (controesempio)
+sinopia-law-tally   : Law × (A… → List classe) × [n] → alist classe → quanti casi
 sinopia-law-ert     : Law → test di ERT                    ; ert-set-test: funzione
 #+end_example
 
 La taglia cresce da zero: il primo controesempio è già piccolo. Non c'è
 shrinking. Una proprietà che segnala un errore non tiene.
+
+Una legge verde ha tenuto sui casi che ha incontrato, e su quelli
+soltanto. =sinopia-law-tally= dice quali: gli stessi di =check=, contati
+per classe, e la classe la sceglie chi chiede. Una classe che non c'è è
+una cosa di cui la legge non dice niente.
 
 ** =sinopia-sum=: le schede della somma
 

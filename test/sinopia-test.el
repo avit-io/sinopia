@@ -50,6 +50,21 @@
   (let ((gen (sinopia-gen-list (sinopia-gen-any))))
     (should (equal (sinopia-gen-run gen 42 9) (sinopia-gen-run gen 42 9)))))
 
+(ert-deftest sinopia-law-tally-says-which-cases-came ()
+  "The cases are those of `sinopia-law-check', and a class that never comes is not there."
+  (let ((law (sinopia-law 'below-a-thousand "Every natural is below 1000."
+                          (list (sinopia-gen-nat))
+                          (lambda (n) (< n 1000)))))
+    (should (equal (sinopia-law-check law) nil))
+    (should (equal (sinopia-law-tally law (lambda (n) (list 'any (if (< n 1000) 'small 'large) 'any)))
+                   '((any . 100) (small . 100))))
+    (should (equal (sinopia-law-tally law #'list 1) '((0 . 1))))
+    ;; What it counts is what the law meets, in the same number of cases.
+    (let ((met nil))
+      (sinopia-law-check (sinopia-law 'meets "" (list (sinopia-gen-nat)) (lambda (n) (push n met) t)) 40)
+      (should (equal (apply #'+ (seq-map #'cdr (sinopia-law-tally law #'list 40))) 40))
+      (should (seq-set-equal-p (seq-map #'car (sinopia-law-tally law #'list 40)) met)))))
+
 ;; What a generator makes of parts: the parts say nothing of one another.  Otherwise some cases
 ;; never come, and a law that is false on them is green.
 
@@ -302,6 +317,17 @@ it, it breaks.  Out says so; the other laws see only numbers."
                    "  --a  all of them\n  --b=VALUE  where to\n"))
     (should (equal (sinopia-codec-read (sinopia-flags-codec 'f sinopia-test--flags) "--b 'x y' z")
                    '(ok (((b . "x y")) ("z")))))))
+
+(ert-deftest sinopia-codec-settles-reads-some-strings ()
+  "The law that a string settles is not green only because the strings are refused."
+  (should (equal (seq-remove
+                  (lambda (codec)
+                    (<= 10 (alist-get 'ok (sinopia-law-tally
+                                           (nth 1 (sinopia-codec-laws codec))
+                                           (lambda (string) (list (car (sinopia-codec-read codec string)))))
+                                      0)))
+                  sinopia-codecs)
+                 nil)))
 
 ;;;; Edits
 

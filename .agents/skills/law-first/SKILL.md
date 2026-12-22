@@ -37,6 +37,9 @@ comes first, apart.
 - The name says the thing: `list-order-is-its-own`, not `test-order-2`.
 - **Look at what is generated.** A law is only as good as its cases: check that the ones that
   matter come (empty, twice the same, renamed, gone), and generate them on purpose if they do not.
+  `(sinopia-law-tally LAW CLASSIFY)` counts them: CLASSIFY takes the arguments of a case and gives
+  the list of its classes, and a class that never comes is not in the answer. When the cases are
+  values of a sum, make a test that each constructor comes.
 - For a sum (`sinopia-defdata`) or a codec the laws are there already: `sinopia-card-laws`,
   `sinopia-codec-laws`.
 - Some things have no law, only an example: then write the example, and say that it is one.

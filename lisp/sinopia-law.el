@@ -11,6 +11,9 @@
 ;; read or written, so the same law meets the same cases at every run, and a generator is as
 ;; pure as what it generates.  The size grows from zero, so the first counterexample found is
 ;; already a small one.
+;;
+;; A law that holds has held on its cases, and on no others: `sinopia-law-tally' says which they
+;; were, by the classes one cares about.
 ;; ponytail: no shrinking; add it when a counterexample is too large to read.
 
 ;;; Code:
@@ -135,6 +138,10 @@ A property that signals an error does not hold."
       (and (apply (sinopia-law-prop law) arguments) t)
     (error nil)))
 
+(defun sinopia-law--case (gen k cases)
+  "The K-th of CASES cases that GEN generates for a law: its arguments."
+  (sinopia-gen-run gen (sinopia-gen--next k 0) (/ (* k sinopia-law-max-size) cases)))
+
 (defun sinopia-law-check (law &optional cases)
   "Try LAW on CASES generated cases, a hundred if not given.
 The answer is nil if it held on all of them; otherwise a list of one element,
@@ -143,12 +150,25 @@ the arguments of the first case where it did not."
         (gen (sinopia-gen-tuple (sinopia-law-gens law))))
     (named-let next ((k 0))
       (and (< k cases)
-           (let ((arguments (sinopia-gen-run gen
-                                             (sinopia-gen--next k 0)
-                                             (/ (* k sinopia-law-max-size) cases))))
+           (let ((arguments (sinopia-law--case gen k cases)))
              (if (sinopia-law--holds-p law arguments)
                  (next (1+ k))
                (list arguments)))))))
+
+(defun sinopia-law-tally (law classify &optional cases)
+  "How many of the cases that `sinopia-law-check' tries of LAW are of each class.
+CLASSIFY takes the arguments of a case and gives the list of its classes, any
+values.  The answer is an alist from the classes to the number of their cases,
+the most common first; a case counts once in a class.  A class that never
+comes is not there: on it the law says nothing, and is green."
+  (let* ((cases (or cases 100))
+         (gen (sinopia-gen-tuple (sinopia-law-gens law)))
+         (classes (seq-mapcat (lambda (k)
+                                (seq-uniq (apply classify (sinopia-law--case gen k cases))))
+                              (number-sequence 0 (1- cases)))))
+    (seq-sort-by #'cdr #'>
+                 (seq-map (pcase-lambda (`(,class . ,found)) (cons class (length found)))
+                          (seq-group-by #'identity classes)))))
 
 (defun sinopia-law-ert (law)
   "Make LAW a test of ERT, with the name of the law.
