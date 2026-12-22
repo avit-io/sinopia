@@ -173,6 +173,48 @@ parts that are APART."
                                #'*)
                  10)))
 
+;; A field of a sum may be of a type, and a type is a card.
+
+(defconst sinopia-test-even
+  (sinopia-card-of 'sinopia-test-even
+                   (lambda (value) (and (integerp value) (zerop (% value 2))))
+                   (sinopia-gen-map (lambda (n) (* 2 n)) (sinopia-gen-integer)))
+  "The even numbers: a card made of a predicate and of what generates its values.")
+
+(sinopia-defdata sinopia-test-entry
+  (done (text sinopia-string))
+  (open (text sinopia-string) (times sinopia-test-even) note))
+
+(seq-do #'sinopia-law-ert
+        (append (sinopia-card-laws sinopia-test-even) (sinopia-card-laws sinopia-test-entry)))
+
+(ert-deftest sinopia-a-field-of-a-sum-is-of-its-card ()
+  ;; Entering checks nothing, as ever: the constructor builds its list.
+  (should (equal (sinopia-test-entry-open "a" 2 'x) '(open "a" 2 x)))
+  (should (equal (sinopia-test-entry-open 3 "no" nil) '(open 3 "no" nil)))
+  ;; The predicate asks each field of its card; a field with no card is any value.
+  (should (equal (seq-map (sinopia-card-pred sinopia-test-entry)
+                          '((open "a" 2 x) (open "a" 2 nil) (open 3 2 x) (open "a" 3 x) (open "a" "2" x)
+                            (done "a") (done 3) (done a)))
+                 '(t t nil nil nil t nil nil)))
+  ;; So leaving checks them: the eliminator refuses a field that is not of its type.
+  (should (equal (condition-case condition
+                     (sinopia-case sinopia-test-entry '(done 3) #'identity #'list)
+                   (wrong-type-argument condition))
+                 '(wrong-type-argument sinopia-test-entry (done 3))))
+  ;; And what is generated has its fields of their cards.
+  (should (equal (sinopia-law-check
+                  (sinopia-law 'fields "" (list (sinopia-card-gen sinopia-test-entry))
+                               (lambda (entry)
+                                 (pcase-exhaustive entry
+                                   (`(done ,text) (stringp text))
+                                   (`(open ,text ,times ,_)
+                                    (and (stringp text) (integerp times) (zerop (% times 2))))))))
+                 nil))
+  ;; A card of a predicate has one way in, the value itself.
+  (should (equal (sinopia-case sinopia-test-even 4 #'list) '(4)))
+  (should-error (sinopia-case sinopia-test-even 3 #'list) :type 'wrong-type-argument))
+
 (ert-deftest sinopia-card-laws-are-six-for-two-constructors ()
   (should (equal (seq-map #'sinopia-law-name (sinopia-card-laws sinopia-test-shape))
                  '(sinopia-test-shape-circle-in sinopia-test-shape-circle-beta
