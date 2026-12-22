@@ -362,8 +362,42 @@ What it reads and asks, it does: that is how it knows what it would change."
 
 ;;;; A plan read as its prediction
 
-(defconst sinopia-effect--predicted "\0predicted\0"
-  "What a change answers in `sinopia-effect-predict': a text no command prints.")
+(defconst sinopia-effect--predicted (make-symbol "sinopia-effect--predicted")
+  "What a change answers in `sinopia-effect-predict', in place of what it printed.
+It is a value and not a text, so that a plan cannot take it for one: what takes
+a text apart refuses it, as `car' refuses a number.  It is a symbol that no one
+else has, as the name of a secret is: `length', `upcase', `concat' and
+`string-match' refuse a symbol, and shown, by `format', it is its name.")
+
+(defconst sinopia-effect--unpredictable
+  (list (sinopia-effect-say "not predictable: it uses what a change printed\n")
+        (sinopia-effect-exit 1))
+  "The plan a prediction ends with, when the plan uses what a change printed.")
+
+(defun sinopia-effect--predicted-p (value)
+  "Whether VALUE is what a change printed, or holds it, or is a text that shows it."
+  (cond ((eq value sinopia-effect--predicted) t)
+        ((stringp value) (and (string-search (symbol-name sinopia-effect--predicted) value) t))
+        ((consp value) (or (sinopia-effect--predicted-p (car value))
+                           (sinopia-effect--predicted-p (cdr value))))))
+
+(defun sinopia-effect--shown (effect)
+  "What a prediction shows of EFFECT: all it carries, but the text of a `write'.
+And but the function it goes on with."
+  (pcase effect
+    (`(write ,path ,_) path)
+    (_ (seq-remove #'functionp (cdr effect)))))
+
+(defun sinopia-effect--foreseen (k answer)
+  "The plan that K makes of ANSWER, in a prediction.
+If K takes what a change printed apart as a text, it is refused: then the plan
+is the one that says so, `sinopia-effect--unpredictable'."
+  (condition-case condition
+      (funcall k answer)
+    (wrong-type-argument
+     (if (memq sinopia-effect--predicted condition)
+         sinopia-effect--unpredictable
+       (signal (car condition) (cdr condition))))))
 
 (defun sinopia-effect-predict (plan &optional written)
   "PLAN read as its prediction: its changes are taken as made, and not made.
@@ -371,9 +405,14 @@ What it reads and asks, it does.  Each change is said, as `sinopia-effect-dry'
 says it, on the standard error, and not made: after a `write' the plan goes
 on, after a `run' or a `live' it goes on as if the command had succeeded.  So
 what the plan prints on its standard output is what it would print, if what
-follows a change depends on whether it succeeded and not on what it printed.
-A plan that prints what a change printed is not predictable: that is said, and
-it leaves with 1.
+follows a change asks only whether it succeeded.
+What the change printed no one knows: the plan is given, in its place, a value
+that is not a text.  A plan that uses it is not predictable: that is said, and
+it leaves with 1.  It uses it if it prints it, names a file or a command with
+it, or takes it apart as a text; keeping it in a file is not using it, until
+the file is read and used.  A plan that only asks what it is, or compares it,
+with `stringp', `equal' or `string=', is answered no: that is not seen, and
+what it prints then may not be what it would print.
 A file that the plan wrote reads as it wrote it: WRITTEN, an alist from paths to
 texts, has those written so far.  A command sees the files as they are."
   ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--fold'.
@@ -382,25 +421,28 @@ texts, has those written so far.  A command sees the files as they are."
                  (`(,tag ,kind ,goes-on) (and rest (sinopia-effect--row effect)))
                  (known (and (eq tag 'read) (assoc (nth 1 effect) written))))
       (cond ((null rest) (reverse done))
+            ((sinopia-effect--predicted-p (sinopia-effect--shown effect))
+             (append (reverse done) sinopia-effect--unpredictable))
             ((eq kind 'changes)
              (next (append (and goes-on
-                                (funcall (nth 2 effect) (sinopia-ok sinopia-effect--predicted)))
+                                (sinopia-effect--foreseen
+                                 (nth 2 effect) (sinopia-ok sinopia-effect--predicted)))
                            (cdr rest))
                    (cons (sinopia-effect-say (format "would %s\n" (sinopia-effect--words effect)))
                          done)
                    (if (eq tag 'write) (cons (cons (nth 1 effect) (nth 2 effect)) written) written)))
-            (known (next (append (funcall (nth 2 effect) (sinopia-ok (cdr known))) (cdr rest)) done written))
+            (known (next (append (sinopia-effect--foreseen (nth 2 effect) (sinopia-ok (cdr known)))
+                                 (cdr rest))
+                         done written))
             ((eq kind 'reads)
              ;; What comes after goes inside: it reads what the answer makes the plan write.
              (pcase-let ((`(,_ ,what ,k) effect) (after (cdr rest)))
                (reverse (cons (list tag what
-                                    (lambda (result)
-                                      (sinopia-effect-predict (append (funcall k result) after) written)))
+                                    (lambda (answer)
+                                      (sinopia-effect-predict
+                                       (append (sinopia-effect--foreseen k answer) after)
+                                       written)))
                               done))))
-            ((and (eq kind 'says) (string-search sinopia-effect--predicted (cadr effect)))
-             (append (reverse done)
-                     (list (sinopia-effect-say "not predictable: it prints what a change printed\n")
-                           (sinopia-effect-exit 1))))
             (t (next (cdr rest) (cons effect done) written))))))
 
 ;;;; Commands in a row
