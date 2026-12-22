@@ -228,9 +228,9 @@ Each field is generated as any value."
 (defmacro sinopia-defdata (name &rest constructors)
   "Define the sum NAME with CONSTRUCTORS, each (TAG FIELD ...).
 Each constructor becomes the function NAME-TAG, which builds the list
-\(TAG ARGUMENT ...), and NAME becomes a constant, the card of the sum.  This is the
-only macro of Sinopia: it is here so that the constructors are functions with a
-name, which can be looked up and found."
+\(TAG ARGUMENT ...), and NAME becomes a constant, the card of the sum.  It is a
+macro so that the constructors are functions with a name, which can be looked
+up and found."
   (declare (indent 1))
   `(progn
      ,@(seq-map (pcase-lambda (`(,tag . ,fields))

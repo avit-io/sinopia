@@ -214,13 +214,21 @@ shell to the options, and back."
    :gen (sinopia-gen-tuple
          (list (sinopia-gen-map
                 (lambda (given)
-                  (seq-keep (pcase-lambda (`((,name ,kind . ,_) (,present ,value)))
-                              (and present (cons name (if (eq kind 'flag) t value))))
-                            (seq-mapn #'list spec given)))
+                  (seq-mapcat (pcase-lambda (`((,name ,kind . ,_) (,present ,value ,more)))
+                                (and present
+                                     (pcase kind
+                                       ('flag (list (cons name t)))
+                                       ;; Given once and more: that is what `values' is for.
+                                       ('values (seq-map (lambda (each) (cons name each))
+                                                         (cons value more)))
+                                       (_ (list (cons name value))))))
+                              (seq-mapn #'list spec given)))
                 (sinopia-gen-tuple
                  (seq-map (lambda (_)
                             (sinopia-gen-tuple (list (sinopia-gen-element '(nil t))
-                                                     (sinopia-gen-string "ab -='"))))
+                                                     (sinopia-gen-string "ab -='")
+                                                     (sinopia-gen-list
+                                                      (sinopia-gen-string "ab -='")))))
                           spec)))
                (sinopia-gen-list (sinopia-gen-string "ab -='"))))))
 

@@ -146,7 +146,7 @@ Le opzioni di una riga di comando sono un codec per ogni specifica,
 sopra =sinopia-argv=:
 
 #+begin_example
-Spec  = List (nome, flag | value, doc)
+Spec  = List (nome, flag | value | values, doc)
 Value = (opzioni argomenti)        ; opzioni: alist nell'ordine della specifica
 
 sinopia-flags-parse : Spec × List String → Value (o sinopia-flags-error)
@@ -161,7 +161,8 @@ valore), =sinopia-flags-wants-value=. Con =sinopia-try= è
 =(err (sinopia-flags-unknown "--c"))=, e si elimina con =pcase=.
 
 Confini: =--nome=valore= e =--nome valore= si leggono uguali, e si
-mostra il primo; di un'opzione data due volte resta l'ultima; dopo =--=
+mostra il primo; di un'opzione data due volte resta l'ultima, e di una
+=values= restano tutte, nell'ordine in cui sono date; dopo =--=
 tutto è argomento, e =--= si mostra solo se ce ne sono. Un trattino solo
 (=-h=) è un argomento.
 
@@ -176,6 +177,7 @@ sinopia-snapshot      : &key text start point region mode → Snapshot   ; puro
 sinopia-snapshot-read : → Snapshot                    ; l'unico ingresso
 sinopia-edit          : beg × end × String → Edit
 sinopia-edit-none     : Edit
+sinopia-edit-p        : valore → Bool                 ; in ordine, e non si toccano
 sinopia-edit-merge    : Edit × Edit → Result Edit     ; err se si toccano
 sinopia-edit-denote   : Edit × String × [start] → String   ; il significato
 sinopia-edit-apply    : Edit → effetto                ; l'unica uscita
@@ -185,6 +187,12 @@ sinopia-gen-edit      : String × [start] → Gen Edit
 
 Leggi:
 
+- dentro e fuori: ciò che =sinopia-edit=, =none= e un =merge= riuscito
+  costruiscono è un edit; ciò che non lo è (sostituzioni fuori ordine, che
+  si toccano, o che non sono sostituzioni) =denote= e =apply= lo rifiutano
+  con =(wrong-type-argument sinopia-edit-p valore)=, e il buffer resta
+  com'era. Un edit è una lista, e una lista la costruisce chiunque: lo
+  chiede chi lo smonta, come nell'idea, punto 1
 - monoide parziale commutativo: =none= neutro, =merge= associativo e
   commutativo; un edit non vuoto non si fonde con sé stesso
 - fedeltà: =(buffer-string)= dopo =apply e= è =(denote e (buffer-string))=
@@ -204,13 +212,18 @@ Effect = (out testo) | (say testo)          ; stdout, stderr
        | (ask argv k) | (run argv k)        ; un comando che legge, uno che cambia
        | (live argv k)                      ; uno che cambia, e stampa come il piano
                                             ; argv può essere (input SEGRETO ARGV)
+                                            ; o (told CANALI ARGV)
+       | (prompt testo k)                   ; si chiede a una persona: è una lettura
        | (exit codice)
 Plan   = List Effect
-World  = :files alist percorso → testo, :commands alist argv → Result
+World  = :files alist percorso → testo, :commands alist argv → Result,
+         :person lista delle righe che una persona risponde, in ordine
 Input  = argv, cwd, env                     ; valore, prima di ogni lettura
 
 sinopia-effect-denote  : Plan × [World] → (out err codice files)   ; il significato
-sinopia-effect-perform : Plan × [emit] → (out err codice nil)      ; l'unica uscita
+sinopia-effect-perform : Plan × [emit] → (out err codice nil)      ; l'uscita, aspettando
+sinopia-effect-perform-later : Plan × then × [emit] × [prompt] → buffer   ; l'uscita, senza aspettare
+sinopia-effect-told    : canali × comando → comando      ; che cosa racconta mentre arriva
 sinopia-effect-instead : Plan × (Effect → Plan) → Plan   ; al primo cambiamento
 sinopia-effect-dry     : Plan → Plan                     ; lo dice, e finisce lì
 sinopia-effect-reading : Plan → Plan                     ; lo rifiuta, codice 1
@@ -221,9 +234,19 @@ sinopia-script-run     : → effetto                   ; l'entrata di bin/giorna
 sinopia-script-load    : file → effetto              ; lo carica senza eseguirlo: per le prove
 #+end_example
 
-I due eliminatori sono un solo fold su tre funzioni (leggi, scrivi,
-esegui): cambia il mondo che gli si dà. Il piano con cui una lettura
-prosegue va prima del resto; =exit= lascia il resto non fatto.
+Il significato e l'esecuzione sono lo stesso fold su quattro funzioni
+(leggi, scrivi, esegui, chiedi): cambia il mondo che gli si dà. Il piano
+con cui una lettura prosegue va prima del resto; =exit= lascia il resto
+non fatto.
+
+Il fold è scritto due volte. =perform= aspetta ogni comando, e va bene
+per uno script. Dentro Emacs una persona lavora mentre il piano va:
+=perform-later= non aspetta, prosegue quando un comando finisce, e dà la
+risposta a una funzione; uccidere il suo buffer ferma il piano, con
+codice 130. Le sue funzioni =esegui= e =chiedi= prendono per ultima la
+funzione a cui va la risposta, e per questo il suo fold è un altro
+(=--fold-later=). Che i due facciano lo stesso lo dicono due leggi, non
+il codice: vedi i limiti.
 =perform= consegna a =emit= ciò che si stampa, man mano: uno script lo
 stampa subito, e un errore a metà non si porta via ciò che era già uscito.
 
@@ -252,6 +275,20 @@ un file. Nel significato, il mondo di una prova lo dice
 =(input TESTO ARGV)=: un comando vuol dire ciò che fa del testo che
 riceve.
 
+Una persona si interroga con =prompt=: la domanda è nella storia, la
+risposta è una riga, o =(err no-person)= dove nessuno risponde. È una
+lettura, e un piano tenuto a leggere chiede lo stesso. Si legge dal
+terminale, non dallo standard input, che può essere ciò che lo script ha
+ricevuto.
+
+Che cosa un comando racconta mentre arriva lo dice =(told CANALI
+COMANDO)=, con alcuni fra =out= ed =err=: chi non lo dice racconta il suo
+errore, e uno =live= anche la sua uscita. Un comando che fallisce
+racconta il suo errore comunque. =sinopia-script-main= può mandare ciò
+che i comandi raccontano in un file, la /storia/, invece che sullo
+standard error: dove va la storia è affare di chi avvia lo script, non
+del suo piano, e non è nel significato.
+
 Un comando lungo si esegue /in diretta/ (=live=): ciò che stampa lo
 stampa il piano, e si vede man mano. Il significato non conosce il tempo:
 =live= vuol dire eseguire il comando e poi stampare ciò che ha stampato,
@@ -271,7 +308,8 @@ un =write= prosegue, dopo un =run= o un =live= prosegue come se il
 comando fosse riuscito. Ciò che il piano stampa allora è ciò
 che stamperebbe, se ciò che segue un cambiamento dipende dal suo esito e
 non da ciò che ha stampato. Un piano che stampa ciò che un cambiamento
-ha stampato non è prevedibile: lo dice, ed esce con 1.
+ha stampato non è prevedibile: lo dice, ed esce con 1. Non sempre se ne
+accorge: vedi i limiti.
 
 Più comandi in fila sono =sinopia-effect-run-each=: li esegue in ordine
 e poi prosegue; al primo che non riesce non ne esegue altri, e prosegue
@@ -288,9 +326,14 @@ Legge:
 
 - fedeltà: =perform= in una cartella vuota dà ciò che =denote= dà su
   nessun file: stessa uscita, stesso codice, stessi file
+- senza aspettare: =perform-later= dà ciò che dà =perform=, e ciò che
+  =denote= dà nello stesso mondo
 - a secco: un piano reso =dry= o =reading= fa ciò che il piano fa fino al
   primo cambiamento, lo dice, una volta, e finisce lì; =predict= non
   scrive niente e non esegue niente
+- previsione: dove i comandi riescono, =predict= stampa ciò che il piano
+  stampa; oppure dice che non è prevedibile, e ciò che ha stampato fin lì
+  è ciò che il piano stampa per primo
 
 I casi di queste leggi arrivano a ogni costruttore, anche dentro i piani
 con cui le letture proseguono: lo prova un test, che vede un costruttore
@@ -369,9 +412,28 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
   esiste finché non la si fa. Non si confronta con =equal= e non si
   mostra per intero: =dry= si ferma al primo cambiamento, perché ciò che
   viene dopo può dipendere dalla sua risposta.
-- Nei due fold =next= dev'essere una chiamata di coda, o un piano lungo
+- In =--fold= =next= dev'essere una chiamata di coda, o un piano lungo
   scende quanto è lungo: per questo lì non ci sono =or= né guardie di
-  =pcase=.
+  =pcase=. In =--fold-later= lo è per ciò che non aspetta (=out=, =say=,
+  =write=, =read=); un comando o una domanda che rispondono subito, senza
+  che Emacs torni al suo ciclo, scendono di un livello ciascuno. Capita
+  con un comando che non parte e con una domanda a cui nessuno risponde:
+  qualche decina in fila, e il piano finisce con =excessive-lisp-nesting=.
+  Le leggi che legano i due fold non lo vedono: i loro piani sono corti.
+- I percorsi di un piano sono stringhe, e il significato le confronta
+  come stringhe: lì =a= e =./a= sono due file, sul disco uno. Il
+  significato non ha cartelle: scrivere =d/f= vuol dire sempre riuscirci,
+  e sul disco no se =d= non c'è. La legge di fedeltà vale per i percorsi
+  che genera, nomi semplici in una cartella vuota.
+- Uno =write= che non riesce non è un valore: è un errore di Lisp, e il
+  piano finisce lì. Solo le letture e i comandi danno un =Result=.
+- Il fold controlla il costruttore di un effetto, non i suoi campi:
+  =(write "a" 3)= e =(exit boh)= hanno un significato. I campi di una
+  somma non hanno tipo (vedi sopra).
+- =predict= riconosce ciò che un cambiamento ha stampato da un testo che
+  mette al suo posto. Se il piano ne fa un altro testo o un numero
+  (=upcase=, =length=) e stampa quello, la previsione è sbagliata e non lo
+  dice. C'è un esempio nei test, dichiarato.
 - I testi sono UTF-8. L'uscita di un comando arriva al piano intera,
   quando ha finito, anche se in diretta la si è vista prima: niente flusso
   fra processi, niente parallelismo. Una pipeline su gigabyte resta alla

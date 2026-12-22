@@ -6,7 +6,7 @@
 ;; A script reads, computes, and changes the world: files, processes, what it prints.  Here it
 ;; is a function from its input (the arguments, the directory) to a plan, and a plan is a value:
 ;; a list of effects, the constructors of the sum `sinopia-effect'.  Nothing has happened yet.
-;; `sinopia-effect-perform' is the only function that touches the world.
+;; `sinopia-effect-perform' is the function that touches the world.
 ;;
 ;; What a plan means is said without the world: `sinopia-effect-denote', on files that are an
 ;; alist and on commands whose answers are given.  The law of `sinopia-effect-perform' is that
@@ -26,8 +26,9 @@
 ;; A person is asked (`prompt') as a file is read: it is a reading, and changes nothing.
 ;;
 ;; Inside Emacs a plan must not stop Emacs while a command runs: `sinopia-effect-perform-later'
-;; does it without waiting, and gives its answer to a function when it is over.  Its law is the
-;; same: it does to the disk what the meaning does to the alist.
+;; does it without waiting, and gives its answer to a function when it is over.  So the world
+;; is touched in two functions, not in one; the law of the second is that of the first: it does
+;; to the disk what the meaning does to the alist.
 ;;
 ;; Since what changes the world is known by its constructor, a plan can be made into one that
 ;; changes nothing: `sinopia-effect-dry' says the first change instead of making it,
@@ -508,7 +509,8 @@ script was given.  With no terminal, or nothing answered, it is (err no-person).
 
 (defun sinopia-effect-perform (plan &optional emit)
   "Do PLAN to the world, from `default-directory': the list (OUT ERR CODE nil).
-This is where files are read and written and commands are run, and only here.
+This is where files are read and written and commands are run: here, and in
+`sinopia-effect-perform-later', which does the same without waiting.
 What the plan prints is in OUT and ERR; it is also given to EMIT as it comes,
 with `out', `say' or `tell' before it, so that what was printed before an
 error is not lost."
