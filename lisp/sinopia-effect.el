@@ -279,8 +279,11 @@ and its code is 130."
 WORLD is a plist: :files is an alist from paths to texts, and :commands an alist
 from lists of arguments to the results they give; a command fed with a secret is
 (input TEXT ARGV), with the text of the secret.  FILES is the alist of the
-files afterwards, sorted by path.  A file that is not there reads as
-\(err (file-missing PATH)), a command with no answer as (err (no-answer ARGV)).
+files afterwards, sorted by path.  A file is known by the normal form of its
+path, `sinopia-path-normal', in :files and in FILES and when the plan names
+it: a, ./a and b/../a are one file, as they are on a disk.
+A file that is not there reads as (err (file-missing PATH)), a command with no
+answer as (err (no-answer ARGV)).
 A command means its answer, and that what the answer says it printed on its
 standard error, and of a live one on its output too, is in ERR: the story.
 A world says the story of a command that failed: (ok OUTPUT) has none.
@@ -295,17 +298,22 @@ question reads as (err no-person), as where no one is there to answer."
   "WORLD, as `sinopia-effect-denote' takes it, as a state and four functions.
 The list (STATE READ WRITE RUN PROMPT), as `sinopia-effect--fold' takes them."
   ;; The state is (FILES . ANSWERS): the files, and what the person has still to answer.
+  ;; A file is known by the normal form of its path: a, ./a and b/../a are one, as on a disk.
   (let ((commands (plist-get world :commands)))
     (list
-     (cons (seq-sort-by #'car #'string< (plist-get world :files)) (plist-get world :person))
+     (cons (seq-sort-by #'car #'string<
+                        (seq-map (pcase-lambda (`(,path . ,text)) (cons (sinopia-path-normal path) text))
+                                 (plist-get world :files)))
+           (plist-get world :person))
      (pcase-lambda (`(,files . ,_) path)
-       (let ((file (assoc path files)))
+       (let ((file (assoc (sinopia-path-normal path) files)))
          (if file (sinopia-ok (cdr file)) (sinopia-err (list 'file-missing path)))))
      (pcase-lambda (`(,files . ,answers) path text)
-       (cons (seq-sort-by #'car #'string<
-                          (cons (cons path text)
-                                (seq-remove (lambda (file) (equal (car file) path)) files)))
-             answers))
+       (let ((name (sinopia-path-normal path)))
+         (cons (seq-sort-by #'car #'string<
+                            (cons (cons name text)
+                                  (seq-remove (lambda (file) (equal (car file) name)) files)))
+               answers)))
      (lambda (_state command _emit _told)
        ;; A command fed with a secret means what it does with the text: the world says it so.
        (let* ((key (pcase (sinopia-effect--bare command)
@@ -413,13 +421,14 @@ it, or takes it apart as a text; keeping it in a file is not using it, until
 the file is read and used.  A plan that only asks what it is, or compares it,
 with `stringp', `equal' or `string=', is answered no: that is not seen, and
 what it prints then may not be what it would print.
-A file that the plan wrote reads as it wrote it: WRITTEN, an alist from paths to
-texts, has those written so far.  A command sees the files as they are."
+A file that the plan wrote reads as it wrote it, by whatever spelling of its
+path: WRITTEN, an alist from normal paths to texts, has those written so far.
+A command sees the files as they are."
   ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--fold'.
   (named-let next ((rest plan) (done nil) (written written))
     (pcase-let* ((effect (car rest))
                  (`(,tag ,kind ,goes-on) (and rest (sinopia-effect--row effect)))
-                 (known (and (eq tag 'read) (assoc (nth 1 effect) written))))
+                 (known (and (eq tag 'read) (assoc (sinopia-path-normal (nth 1 effect)) written))))
       (cond ((null rest) (reverse done))
             ((sinopia-effect--predicted-p (sinopia-effect--shown effect))
              (append (reverse done) sinopia-effect--unpredictable))
@@ -430,7 +439,9 @@ texts, has those written so far.  A command sees the files as they are."
                            (cdr rest))
                    (cons (sinopia-effect-say (format "would %s\n" (sinopia-effect--words effect)))
                          done)
-                   (if (eq tag 'write) (cons (cons (nth 1 effect) (nth 2 effect)) written) written)))
+                   (if (eq tag 'write)
+                       (cons (cons (sinopia-path-normal (nth 1 effect)) (nth 2 effect)) written)
+                     written)))
             (known (next (append (sinopia-effect--foreseen (nth 2 effect) (sinopia-ok (cdr known)))
                                  (cdr rest))
                          done written))
@@ -472,9 +483,12 @@ the others, with this path.")
 (defun sinopia-effect--read-file (_state path)
   "The text of the file PATH as a result; see `sinopia-effect-denote'.
 The standard input reads to its end: it is not a regular file, and it is read
-all the same."
+all the same.  A file that is there and cannot be read is missing, to a plan:
+so is one named with a slash at its end, as a directory is."
   (if (or (file-regular-p path) (equal path sinopia-effect-stdin))
-      (sinopia-ok (with-temp-buffer (insert-file-contents path) (buffer-string)))
+      (condition-case nil
+          (sinopia-ok (with-temp-buffer (insert-file-contents path) (buffer-string)))
+        (file-error (sinopia-err (list 'file-missing path))))
     (sinopia-err (list 'file-missing path))))
 
 (defun sinopia-effect--run-process (_state command emit told)

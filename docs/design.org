@@ -142,6 +142,25 @@ I confini li hanno trovati le leggi:
 | =sinopia-argv= | =split-string-shell-command= / =shell-quote-argument= | =combine-and-quote-strings= non è l'inversa (perde =""=, apici) |
 | =sinopia-lines= | =split-string "\n"= / =concat=                      | ogni riga finisce con a capo: fuori il testo che non finisce così |
 
+Un percorso ha anche una /forma normale/, senza passare dai nomi:
+
+#+begin_example
+sinopia-path-normal : String → String   ; il nome di un file, come lo prende Emacs
+#+end_example
+
+Toglie ciò che non dice niente: =.=, il nome vuoto fra due barre, e =..=
+dopo un nome, che si porta via il nome. =a=, =./a= e =b/../a= sono =a=.
+La barra in fondo resta: =a/= è una cartella, e non un file. Non guarda
+niente sul disco: è la parte di =expand-file-name= che non chiede dove
+si è. Perciò =a= e =/qui/a= restano due, =~= non è la casa di nessuno, e
+un collegamento è un nome come gli altri.
+
+Legge: due percorsi hanno la stessa forma normale esattamente quando
+Emacs apre lo stesso file per entrambi, da qualunque cartella; e la forma
+normale di un percorso è lo stesso file del percorso. Confini, che sono
+di Emacs: un percorso che comincia con due barre (POSIX gli lascia dire
+altro) e uno che sale sopra la radice.
+
 Le opzioni di una riga di comando sono un codec per ogni specifica,
 sopra =sinopia-argv=:
 
@@ -250,6 +269,12 @@ funzione a cui va la risposta, e per questo il suo fold è un altro
 il codice: vedi i limiti.
 =perform= consegna a =emit= ciò che si stampa, man mano: uno script lo
 stampa subito, e un errore a metà non si porta via ciò che era già uscito.
+
+Nel significato un file si conosce dalla forma normale del suo percorso
+(=sinopia-path-normal=): in =:files=, quando il piano lo nomina, e nei
+file che =denote= restituisce. Scrivere =./a= e leggere =a= è leggere
+ciò che si è scritto, come sul disco. Lo stesso vale per ciò che
+=predict= ricorda di aver scritto.
 
 Lo standard input è un file con un percorso, =sinopia-effect-stdin=: lo
 legge, con =read=, lo script che lo chiede, fino in fondo. Chi non lo
@@ -451,13 +476,15 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
   con un comando che non parte e con una domanda a cui nessuno risponde:
   qualche decina in fila, e il piano finisce con =excessive-lisp-nesting=.
   Le leggi che legano i due fold non lo vedono: i loro piani sono corti.
-- I percorsi di un piano sono stringhe, e il significato le confronta
-  come stringhe: lì =a= e =./a= sono due file, sul disco uno. Il
-  significato non ha cartelle: scrivere =d/f= vuol dire sempre riuscirci,
-  e sul disco no se =d= non c'è. La legge di fedeltà vale per i percorsi
-  che genera, nomi semplici in una cartella vuota.
+- Il significato non sa da dove si parte e non ha cartelle. Un percorso
+  relativo e uno assoluto restano due file, anche quando sul disco sono
+  uno; scrivere =d/f= vuol dire sempre riuscirci, e sul disco no se =d=
+  non c'è; =a/= è un nome che non si legge, ma nel significato ci si
+  scrive. La legge di fedeltà vale per ciò che genera: file in una
+  cartella vuota, ciascuno con più grafie del suo nome.
 - Uno =write= che non riesce non è un valore: è un errore di Lisp, e il
-  piano finisce lì. Solo le letture e i comandi danno un =Result=.
+  piano finisce lì. Solo le letture e i comandi danno un =Result=: un
+  file che c'è e non si legge manca, per un piano.
 - Il fold controlla il costruttore di un effetto, non i suoi campi:
   =(write "a" 3)= e =(exit boh)= hanno un significato. I campi di una
   somma non hanno tipo (vedi sopra).

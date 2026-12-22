@@ -107,6 +107,31 @@ An empty name at the beginning says the path is absolute, one at the end that
 it names a directory.  The root alone, the empty path and a doubled slash are
 not read.")
 
+(defun sinopia-path-normal (path)
+  "PATH as the name of a file, the way Emacs takes it when it opens one.
+Without what says nothing: no `.', no empty name between two slashes, and no
+`..' after a name, which takes the name away.  So two paths are the same file,
+from whatever directory, exactly when their normal forms are equal: a, ./a and
+b/../a are a.  A slash at the end stays: a/ is a directory, and no file.
+Nothing is looked up: the text of the path says it, as for `expand-file-name',
+of which this is the part that does not ask where one is.  So a and /here/a
+stay two, `~' is not the home of anyone, and a link is a name like the others.
+Not so where Emacs has borders of its own: a path that begins with two slashes
+is taken as one that begins with one."
+  (let* ((absolute (string-prefix-p "/" path))
+         (directory (string-suffix-p "/" path))
+         (names (seq-reduce (lambda (names name)
+                              (cond ((member name '("" ".")) names)
+                                    ((and (equal name "..") names (not (equal (car names) "..")))
+                                     (cdr names))
+                                    (t (cons name names))))
+                            (split-string path "/")
+                            nil))
+         (body (string-join (reverse names) "/")))
+    (cond ((and absolute (null names)) "/")
+          ((null names) (if directory "./" "."))
+          (t (concat (if absolute "/" "") body (if directory "/" ""))))))
+
 ;;;; Command lines: "ls -l 'a b'" and the list of arguments
 
 (defconst sinopia-argv
