@@ -583,7 +583,9 @@ What it and PIPE have still to say is read first; ERRORS is the buffer of PIPE."
 (defun sinopia-effect--run-later (work command emit told then)
   "Start COMMAND for the plan WORK stands for, and give THEN its result when over.
 The result is the one of `sinopia-effect--run-process'.  The process is marked
-with WORK, so that killing WORK kills it."
+with WORK, so that killing WORK kills it.  This gives nil.
+A command that cannot be started has its result at once: then this gives
+\(now RESULT), and THEN is not called.  See `sinopia-effect--loop'."
   (let ((output (generate-new-buffer " sinopia-effect-output" t))
         (errors (generate-new-buffer " sinopia-effect-errors" t))
         (clean (lambda (output errors)
@@ -598,10 +600,11 @@ with WORK, so that killing WORK kills it."
                                (unless (process-live-p process)
                                  (let ((result (sinopia-effect--ended process pipe errors)))
                                    (funcall clean output errors)
-                                   (funcall then result))))))
+                                   (funcall then result)))))
+       nil)
       (failed
        (funcall clean output errors)
-       (funcall then failed)))))
+       (list 'now failed)))))
 
 (defun sinopia-effect--terminal-line ()
   "The next line of /dev/tty, with its newline; an error if there is no terminal.
@@ -677,15 +680,14 @@ command that runs is killed, nothing more is done, and the code is 130."
          (with-current-buffer work
            (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil path nil 'silent)))
          nil)
-       ;; Both answer later, by the function: what they give here is not an answer.
+       ;; A command answers later, by the function, unless it cannot be started.
        (lambda (_state command emit told then)
-         (with-current-buffer work (sinopia-effect--run-later work command emit told then))
-         nil)
+         (with-current-buffer work (sinopia-effect--run-later work command emit told then)))
+       ;; Where nobody is asked the answer is here at once.  What PROMPT gives is not an answer.
        (lambda (state then)
          (if prompt
-             (funcall prompt (lambda (answer) (funcall then (cons answer state))))
-           (funcall then (cons (sinopia-err 'no-person) state)))
-         nil)
+             (progn (funcall prompt (lambda (answer) (funcall then (cons answer state)))) nil)
+           (list 'now (cons (sinopia-err 'no-person) state))))
        (or emit #'ignore)
        (lambda () (and (buffer-live-p work)
                        (not (buffer-local-value 'sinopia-effect--stopped work))))
