@@ -576,36 +576,34 @@ It is what they answer when they are run, and nobody is there to be asked.")
   "A generator of plans with every effect: they print, read, write, run and leave.
 Their commands are those of `sinopia-test--world'.  USES are the functions that
 make, of what a command that changes answered, the plan that follows it: one of
-them is taken for each.  Without them the answer is printed."
-  (let ((path (sinopia-gen-element '("a" "b" "c d")))
-        (text (sinopia-gen-string))
-        ;; What was answered is printed, so that it shows.
-        (show (lambda (answer) (list (sinopia-effect-out (format "%S" answer)))))
-        (argv (sinopia-gen-element (seq-map #'car (plist-get sinopia-test--world :commands))))
-        (change (lambda (effect show)
+them is taken for each.  Without them, as after every other answer, the answer
+is printed, and at times written in a file."
+  (let* ((path (sinopia-gen-element '("a" "b" "c d")))
+         (text (sinopia-gen-string))
+         (argv (sinopia-gen-element (seq-map #'car (plist-get sinopia-test--world :commands))))
+         ;; What was answered is printed, so that it shows.
+         (show (lambda (answer) (list (sinopia-effect-out (format "%S" answer)))))
+         ;; And it is kept in a file, at times: a change inside what follows an answer.
+         (keep (lambda (answer)
+                 (append (funcall show answer)
+                         (list (sinopia-effect-write "b" (format "%S" answer))))))
+         (after (sinopia-gen-element (list show keep)))
+         ;; An effect that goes on: what it is of, and the plan that follows its answer.
+         (going (lambda (effect what after)
                   (sinopia-gen-map (lambda (arguments) (apply effect arguments))
-                                   (sinopia-gen-tuple
-                                    (list (sinopia-gen-element
-                                           (seq-map #'car (plist-get sinopia-test--world :commands)))
-                                          (sinopia-gen-element (or uses (list show)))))))))
+                                   (sinopia-gen-tuple (list what after)))))
+         (used (if uses (sinopia-gen-element uses) after)))
     (sinopia-gen-list
      (sinopia-gen-one-of
       (list (sinopia-gen-map #'sinopia-effect-out text)
             (sinopia-gen-map #'sinopia-effect-say text)
             (sinopia-gen-map (lambda (arguments) (apply #'sinopia-effect-write arguments))
                              (sinopia-gen-tuple (list path text)))
-            ;; What was read is also written, somewhere else: a change inside what follows a reading.
-            (sinopia-gen-map
-             (pcase-lambda (`(,from ,to))
-               (sinopia-effect-read
-                from (lambda (read)
-                       (append (funcall show read)
-                               (list (sinopia-effect-write to (format "%S" read)))))))
-             (sinopia-gen-tuple (list path path)))
-            (sinopia-gen-map (lambda (argv) (sinopia-effect-ask argv show)) argv)
-            (funcall change #'sinopia-effect-run show)
-            (funcall change #'sinopia-effect-live show)
-            (sinopia-gen-map (lambda (text) (sinopia-effect-prompt text show)) text)
+            (funcall going #'sinopia-effect-read path after)
+            (funcall going #'sinopia-effect-ask argv after)
+            (funcall going #'sinopia-effect-run argv used)
+            (funcall going #'sinopia-effect-live argv used)
+            (funcall going #'sinopia-effect-prompt text after)
             ;; Not often, or little would be done after it.
             (sinopia-gen-map (lambda (code) (if code (sinopia-effect-exit code) (sinopia-effect-out "")))
                              (sinopia-gen-element '(nil nil nil 0 3))))))))
@@ -761,34 +759,77 @@ The world answers at once, so the answer is here when the call is over."
   "What PLAN comes to, each effect without the function it goes on with."
   (seq-map (lambda (effect) (seq-take effect 2)) (sinopia-test--reached plan)))
 
-(defun sinopia-test--cut-p (cut plan words code)
-  "Whether CUT does what PLAN does up to its first change, says it, and leaves.
-The change is said after WORDS, once, and the code is CODE.  A PLAN that comes
-to no change is done whole."
+(defun sinopia-test--cut-p (cut plan which instead)
+  "Whether CUT does what PLAN does up to its first effect that WHICH takes.
+And then, in its place, what INSTEAD makes of that effect.  A PLAN that comes
+to none is done whole."
   (let* ((reached (sinopia-test--reached plan))
-         (change (seq-find #'sinopia-test--change-p reached))
+         (first (seq-find which reached))
          (before (seq-take (sinopia-test--done plan)
-                           (or (seq-position reached change #'eq) (length reached)))))
+                           (or (seq-position reached first #'eq) (length reached)))))
     (equal (sinopia-test--done cut)
-           (append before
-                   (and change
-                        (list (sinopia-effect-say (concat words (sinopia-effect--words change) "\n"))
-                              (sinopia-effect-exit code)))))))
+           (append before (and first (sinopia-test--done (funcall instead first)))))))
+
+(defun sinopia-test--says-instead (words code)
+  "What says a change after WORDS and leaves with CODE: for `sinopia-test--cut-p'."
+  (lambda (change)
+    (list (sinopia-effect-say (concat words (sinopia-effect--words change) "\n"))
+          (sinopia-effect-exit code))))
 
 (seq-do
  #'sinopia-law-ert
  (list
+  (sinopia-law 'sinopia-effect-instead-cuts-at-the-first
+               "A plan cut at some effects does what it did up to the first of them.
+Then what it was told to do instead; wherever that effect is, also in what
+follows an answer."
+               (list (sinopia-test--gen-plan)
+                     (sinopia-gen-element '((write) (read) (ask prompt) (run live) (out) (exit)
+                                            (read ask run live write))))
+               (lambda (plan tags)
+                 (let ((which (lambda (effect) (and (memq (car effect) tags) t)))
+                       (instead (lambda (effect)
+                                  (list (sinopia-effect-say (format "no %s\n" (car effect)))
+                                        (sinopia-effect-exit 7)))))
+                   (sinopia-test--cut-p (sinopia-effect-instead plan instead which)
+                                        plan which instead))))
   (sinopia-law 'sinopia-effect-dry-says-the-first-change
                "A dry plan does what the plan does up to its first change, says it and stops."
                (list (sinopia-test--gen-plan))
                (lambda (plan)
-                 (sinopia-test--cut-p (sinopia-effect-dry plan) plan "would " 0)))
+                 (sinopia-test--cut-p (sinopia-effect-dry plan) plan #'sinopia-test--change-p
+                                      (sinopia-test--says-instead "would " 0))))
   (sinopia-law 'sinopia-effect-reading-refuses-the-first-change
                "A plan held to reading does the same, and leaves with 1."
                (list (sinopia-test--gen-plan))
                (lambda (plan)
-                 (sinopia-test--cut-p (sinopia-effect-reading plan) plan
-                                      "refused, this only reads: " 1)))))
+                 (sinopia-test--cut-p (sinopia-effect-reading plan) plan #'sinopia-test--change-p
+                                      (sinopia-test--says-instead "refused, this only reads: " 1))))))
+
+(ert-deftest sinopia-effect-kinds-are-those-of-the-sum ()
+  "Every constructor has its kind, and the changes are those that these tests know."
+  (let ((tags (seq-map #'car (sinopia-card-intros sinopia-effect))))
+    (should (equal (seq-map #'car sinopia-effect-kinds) tags))
+    (should (equal (seq-remove (lambda (row) (memq (nth 1 row) '(says reads changes leaves)))
+                               sinopia-effect-kinds)
+                   nil))
+    ;; Said here by hand, and not asked of the table: it is what the table has to say.
+    (should (equal (seq-filter (lambda (tag) (eq (nth 1 (assq tag sinopia-effect-kinds)) 'changes)) tags)
+                   (seq-filter (lambda (tag) (sinopia-test--change-p (list tag))) tags)))
+    (should (equal (sinopia-effect-kind (sinopia-effect-ask '("ls") #'ignore)) 'reads))
+    (should (equal (sinopia-effect-kind (sinopia-effect-exit 0)) 'leaves))))
+
+(ert-deftest sinopia-effect-what-is-not-an-effect-is-not-passed-on ()
+  "A plan is not cut around what is not an effect: it is refused, as the fold refuses it."
+  (dolist (junk '((boh) (delete "a") (out) (write "a") 3 "a"))
+    (dolist (cut (list #'sinopia-effect-dry #'sinopia-effect-reading #'sinopia-effect-predict))
+      (should (equal (condition-case condition
+                         (funcall cut (list (sinopia-effect-out "x") junk))
+                       (wrong-type-argument condition))
+                     (list 'wrong-type-argument 'sinopia-effect junk))))
+    (should (equal (condition-case condition (sinopia-effect-kind junk)
+                     (wrong-type-argument condition))
+                   (list 'wrong-type-argument 'sinopia-effect junk)))))
 
 (sinopia-law-ert
  (sinopia-law 'sinopia-effect-run-each-stops-at-the-first-that-fails
