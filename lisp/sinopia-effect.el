@@ -259,34 +259,24 @@ That is (OUT ERR CODE STATE).  Nothing waits: RUN and PROMPT take, last, the
 function their answer goes to, when it comes.  READ, WRITE and EMIT are as
 there.  Before each effect ALIVE is asked: if it says nil the plan is stopped,
 and its code is 130."
-  ;; Not one with `sinopia-effect--fold': a world that answers at once makes here each command
-  ;; a call deeper, and there a long plan goes round a loop.
   (named-let next ((plan plan) (out "") (err "") (state state))
-    (pcase plan
-      ((guard (not (funcall alive))) (funcall then (list out err 130 state)))
-      ('nil (funcall then (list out err 0 state)))
-      (`((out ,text) . ,rest)
-       (funcall emit 'out text)
-       (next rest (concat out text) err state))
-      (`((say ,text) . ,rest)
-       (funcall emit 'say text)
-       (next rest out (concat err text) state))
-      (`((write ,path ,text) . ,rest) (next rest out err (funcall write state path text)))
-      (`((read ,path ,k) . ,rest)
-       (next (append (funcall k (funcall read state path)) rest) out err state))
-      (`((,(and kind (or 'ask 'run 'live)) ,argv ,k) . ,rest)
-       (let ((told (sinopia-effect--told argv (if (eq kind 'live) '(out err) '(err)))))
-         (funcall run state argv emit told
-                  (lambda (result)
-                    (next (append (funcall k result) rest)
-                          out (concat err (sinopia-effect--story result told emit)) state)))))
-      (`((prompt ,text ,k) . ,rest)
-       (funcall emit 'say text)
-       (funcall prompt state
-                (pcase-lambda (`(,answer . ,state))
-                  (next (append (funcall k answer) rest) out (concat err text) state))))
-      (`((exit ,code) . ,_) (funcall then (list out err code state)))
-      (_ (signal 'wrong-type-argument (list 'sinopia-effect (car-safe plan)))))))
+    (if (not (funcall alive))
+        (funcall then (list out err 130 state))
+      (let ((step (sinopia-effect--step plan state read write emit))
+            ;; Where the plan goes on when an answer comes: a call deeper, if it comes at once.
+            (later (lambda (go)
+                     (lambda (answer)
+                       (pcase-let ((`(on ,plan ,more-out ,more-err ,state) (funcall go answer)))
+                         (next plan (concat out more-out) (concat err more-err) state))))))
+        ;; `cond' around the `next' that is a tail call: see `sinopia-effect--fold'.
+        (cond ((eq (car step) 'end) (funcall then (list out err (nth 1 step) (nth 2 step))))
+              ((eq (car step) 'on)
+               (next (nth 1 step)
+                     (concat out (nth 2 step)) (concat err (nth 3 step)) (nth 4 step)))
+              (t (pcase-exhaustive step
+                   (`(command ,state ,command ,told ,go)
+                    (funcall run state command emit told (funcall later go)))
+                   (`(person ,state ,go) (funcall prompt state (funcall later go))))))))))
 
 (defun sinopia-effect-denote (plan &optional world)
   "What PLAN means in WORLD: the list (OUT ERR CODE FILES).  Nothing is touched.
