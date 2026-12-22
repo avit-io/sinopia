@@ -197,6 +197,16 @@ parts that are APART."
     (should (seq-every-p symbol '(foo nil)))
     (should-not (funcall symbol (make-symbol "foo")))))
 
+(sinopia-defdata sinopia-test-garzone-in-a-space
+  (garzone id agent space channel conversation))
+
+(ert-deftest sinopia-defdata-constructors-say-what-they-build ()
+  "Their documentation is a sentence and then the list, and Emacs wants no line over 80."
+  (let ((doc (documentation #'sinopia-test-garzone-in-a-space-garzone t)))
+    (should (string-search "(garzone ID AGENT SPACE CHANNEL CONVERSATION)" doc))
+    (should (seq-every-p (lambda (line) (<= (length line) 80)) (split-string doc "\n")))
+    (should (string-suffix-p "." (car (split-string doc "\n"))))))
+
 (ert-deftest sinopia-defdata-laws-are-on-the-named-constructors ()
   (should (equal (seq-map (lambda (intro) (nth 2 intro)) (sinopia-card-intros sinopia-test-shape))
                  (list #'sinopia-test-shape-circle #'sinopia-test-shape-rect))))
