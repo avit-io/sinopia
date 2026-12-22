@@ -69,6 +69,44 @@
                                         ; (ok LINE) or (err no-person)
   (exit code))
 
+;;;; What each effect does
+
+(defconst sinopia-effect-kinds
+  '((out says) (say says)
+    (write changes)
+    (read reads k) (ask reads k)
+    (run changes k) (live changes k)
+    (prompt reads k)
+    (exit leaves))
+  "What each effect does, by its constructor: rows (TAG KIND) or (TAG KIND k).
+KIND is `says' for what only prints, `reads' for what asks the world and
+changes nothing, `changes' for what may change it, `leaves' for what ends the
+plan.  With k the effect is (TAG WHAT K), and goes on with the plan that K
+makes of its answer.
+This is the one place that says it.  What cuts a plan at its changes asks
+here, and so does who writes another way of cutting one: a constructor that is
+added is added here, and none is let through because a list forgot it.")
+
+(defun sinopia-effect--row (effect)
+  "The row of EFFECT in `sinopia-effect-kinds'.
+What is not an effect is refused: (wrong-type-argument sinopia-effect EFFECT)."
+  (if (funcall (sinopia-card-pred sinopia-effect) effect)
+      (assq (car effect) sinopia-effect-kinds)
+    (signal 'wrong-type-argument (list 'sinopia-effect effect))))
+
+(defun sinopia-effect-kind (effect)
+  "What EFFECT does: `says', `reads', `changes' or `leaves'.
+See `sinopia-effect-kinds'.  What is not an effect is refused."
+  (nth 1 (sinopia-effect--row effect)))
+
+(defun sinopia-effect--through (effect function)
+  "EFFECT, with the plan it goes on with, if it does, passed through FUNCTION."
+  (pcase (sinopia-effect--row effect)
+    (`(,tag ,_ k)
+     (pcase-let ((`(,_ ,what ,k) effect))
+       (list tag what (lambda (answer) (funcall function (funcall k answer))))))
+    (_ effect)))
+
 ;;;; Secrets, and commands fed with one
 
 ;; A secret is a text that is never printed: (secret NAME), whose NAME is a symbol that no one
@@ -282,25 +320,22 @@ The list (STATE READ WRITE RUN PROMPT), as `sinopia-effect--fold' takes them."
 
 ;;;; Plans that change nothing
 
-(defun sinopia-effect-instead (plan instead)
-  "PLAN up to its first effect that changes the world: `write', `run', `live'.
-INSTEAD takes that effect and gives the plan that takes its place.  The plans
-that the readings go on with are cut in the same way, each at its own first
-change: for nothing to follow at all, the plan of INSTEAD ends with `exit'."
+(defun sinopia-effect-instead (plan instead &optional which)
+  "PLAN up to its first effect that WHICH takes, and then what INSTEAD gives.
+WHICH takes an effect and says whether it is one of those; without it they are
+the effects that change the world, of kind `changes'.  INSTEAD takes that effect
+and gives the plan that takes its place.  The plans that the effects before it
+go on with are cut in the same way, each at its own first: for nothing to
+follow at all, the plan of INSTEAD ends with `exit'.
+What is not an effect is refused, and not let through."
   ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--fold'.
-  (named-let next ((rest plan) (done nil))
-    (let* ((effect (car rest))
-           (tag (car-safe effect)))
+  (let ((which (or which (lambda (effect) (eq (sinopia-effect-kind effect) 'changes))))
+        (cut (lambda (which) (lambda (plan) (sinopia-effect-instead plan instead which)))))
+    (named-let next ((rest plan) (done nil))
       (cond ((null rest) (reverse done))
-            ((memq tag '(write run live)) (append (reverse done) (funcall instead effect)))
-            ((memq tag '(read ask prompt))
-             (pcase-let ((`(,_ ,what ,k) effect))
-               (next (cdr rest)
-                     (cons (list tag what
-                                 (lambda (result)
-                                   (sinopia-effect-instead (funcall k result) instead)))
-                           done))))
-            (t (next (cdr rest) (cons effect done)))))))
+            ((funcall which (car rest)) (append (reverse done) (funcall instead (car rest))))
+            (t (next (cdr rest)
+                     (cons (sinopia-effect--through (car rest) (funcall cut which)) done)))))))
 
 (defun sinopia-effect--words (effect)
   "EFFECT, a `write', a `run' or a `live', in a few words."
@@ -343,26 +378,26 @@ A file that the plan wrote reads as it wrote it: WRITTEN, an alist from paths to
 texts, has those written so far.  A command sees the files as they are."
   ;; `cond', not `pcase', so that `next' is a tail call: see `sinopia-effect--fold'.
   (named-let next ((rest plan) (done nil) (written written))
-    (let* ((effect (car rest))
-           (tag (car-safe effect))
-           (known (and (eq tag 'read) (assoc (nth 1 effect) written))))
+    (pcase-let* ((effect (car rest))
+                 (`(,tag ,kind ,goes-on) (and rest (sinopia-effect--row effect)))
+                 (known (and (eq tag 'read) (assoc (nth 1 effect) written))))
       (cond ((null rest) (reverse done))
-            ((memq tag '(write run live))
-             (next (append (and (not (eq tag 'write))
+            ((eq kind 'changes)
+             (next (append (and goes-on
                                 (funcall (nth 2 effect) (sinopia-ok sinopia-effect--predicted)))
                            (cdr rest))
                    (cons (sinopia-effect-say (format "would %s\n" (sinopia-effect--words effect)))
                          done)
                    (if (eq tag 'write) (cons (cons (nth 1 effect) (nth 2 effect)) written) written)))
             (known (next (append (funcall (nth 2 effect) (sinopia-ok (cdr known))) (cdr rest)) done written))
-            ((memq tag '(read ask prompt))
+            ((eq kind 'reads)
              ;; What comes after goes inside: it reads what the answer makes the plan write.
              (pcase-let ((`(,_ ,what ,k) effect) (after (cdr rest)))
                (reverse (cons (list tag what
                                     (lambda (result)
                                       (sinopia-effect-predict (append (funcall k result) after) written)))
                               done))))
-            ((and (memq tag '(out say)) (string-search sinopia-effect--predicted (cadr effect)))
+            ((and (eq kind 'says) (string-search sinopia-effect--predicted (cadr effect)))
              (append (reverse done)
                      (list (sinopia-effect-say "not predictable: it prints what a change printed\n")
                            (sinopia-effect-exit 1))))
