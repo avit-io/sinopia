@@ -1677,6 +1677,10 @@ whatever the command would print: the prediction is wrong, and does not say so."
                   '(defun f (xs) (let ((acc nil)) (dolist (x xs) (push x acc)) (nreverse acc))))
                  '("push assigns the local name `acc' again" "nreverse: destructive: use `reverse'")))
   (should (equal (sinopia-good-parts-check-form '(setq fill-column 80)) nil))
+  ;; A name bound inside does not hide one assigned outside it, and quoted data is data.
+  (should (equal (sinopia-good-parts-check-form
+                  '(defun f (n) (let ((m 1)) (setq n m)) '(nconc)))
+                 '("setq assigns the local name `n' again")))
   (should (equal (sinopia-good-parts-check-form '(mapcar #'nreverse lists))
                  '("#'nreverse: destructive: use `reverse'"))))
 
