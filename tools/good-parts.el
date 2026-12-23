@@ -1,11 +1,11 @@
-;;; good-parts.el --- The subset of Emacs Lisp that Sinopia is written in  -*- lexical-binding: t; -*-
+;;; good-parts.el --- The subset of Emacs Lisp that is written here  -*- lexical-binding: t; -*-
 
 ;;; Commentary:
 ;; Emacs Lisp has no #lang: nothing in Emacs restricts a file to a part of the language.  The
 ;; subset is kept by a rule, and the rule is made checkable here; the test
-;; `sinopia-keeps-to-the-good-parts' runs it on Sinopia itself.  The check comes from Intonaco
-;; (github.com/avit-io/intonaco), whose book tells the rules and their reasons in
-;; libro/10-parti-buone.org.
+;; `sinopia-keeps-to-the-good-parts' runs it on Sinopia itself, and other repositories load this
+;; file and run it on themselves.  The rules and their reasons are told in
+;; libro/06-parti-buone.org; for who writes code they are the skill `good-parts'.
 ;;
 ;; 1. Every file starts with lexical-binding: t.
 ;; 2. A local name (a parameter, a name of let, of named-let, of dolist...) is never assigned
@@ -13,6 +13,7 @@
 ;;    (seq-map, seq-reduce, named-let), not by changing a variable.  `setq' stays for the global
 ;;    variables of Emacs: that is configuration, the shell around the pure core.
 ;; 3. No destructive functions, and none of the forms in `sinopia-good-parts-forbidden'.
+;; 4. No macros: a function does.  Those that there are, are in `sinopia-good-parts-macros'.
 ;;
 ;; The check reads the source as written, without expanding macros: a macro like `named-let'
 ;; expands to a loop with setq, which is its business, not ours.  It knows the binding forms
@@ -34,9 +35,20 @@
     (setcar   . "changes a list in place: build a new one")
     (setcdr   . "changes a list in place: build a new one")
     (cl-loop  . "a language of its own, imperative: use seq, named-let, recursion")
-    (eval     . "loses the lexical scope: use a function, or a macro")
-    (defadvice . "obsolete: use `advice-add', and only if nothing else will do"))
-  "Forms that Sinopia does not use, each with the reason and what to use instead.")
+    (eval     . "loses the lexical scope: use a function")
+    (defadvice . "obsolete: use `advice-add', and only if nothing else will do")
+    (defmacro . "no macros: use a function, that takes a lambda if it needs a body")
+    (cl-defmacro . "no macros: use a function, that takes a lambda if it needs a body")
+    (macrolet . "no macros: use `cl-labels'")
+    (cl-macrolet . "no macros: use `cl-labels'")
+    (pcase-defmacro . "no macros: use `pred' or `app', with a function"))
+  "Forms that are not used here, each with the reason and what to use instead.")
+
+(defconst sinopia-good-parts-macros '(sinopia-defdata sinopia-steps)
+  "The macros that there are, and no other is added without asking.
+`sinopia-defdata' defines the constructors of a sum as functions with a name,
+which the compiler knows and the help finds: `sinopia-data' alone cannot.
+`sinopia-steps' writes a step a line what `sinopia-steps-use' nests.")
 
 (defconst sinopia-good-parts--assigners '(setq setf push pop cl-incf cl-decf)
   "Forms that assign a variable: forbidden on a local name.")
@@ -86,6 +98,12 @@ The assignments are those of `sinopia-good-parts--assigners'."
     (`(push ,_ ,(and place (pred symbolp))) (list place))
     (`(,(or 'pop 'cl-incf 'cl-decf) ,(and place (pred symbolp)) . ,_) (list place))))
 
+(defun sinopia-good-parts--reason (form)
+  "Why FORM, by what it begins with, is not used here; nil if it can be."
+  (and (not (and (eq (car form) 'defmacro)
+                 (memq (car-safe (cdr form)) sinopia-good-parts-macros)))
+       (alist-get (car form) sinopia-good-parts-forbidden)))
+
 (defun sinopia-good-parts-check-form (form &optional locals)
   "The violations in FORM, a list of strings; LOCALS are the local names around it."
   (pcase form
@@ -96,7 +114,7 @@ The assignments are those of `sinopia-good-parts--assigners'."
        (and reason (list (format "#'%s: %s" name reason)))))
     (_
      (let* ((head (car form))
-            (reason (alist-get head sinopia-good-parts-forbidden))
+            (reason (sinopia-good-parts--reason form))
             (binder (sinopia-good-parts--binders form))
             (check (lambda (scope) (lambda (part) (sinopia-good-parts-check-form part scope)))))
        (append

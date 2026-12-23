@@ -1671,6 +1671,44 @@ whatever the command would print: the prediction is wrong, and does not say so."
   "Sinopia is written in the subset of Emacs Lisp of tools/good-parts.el."
   (should (equal (sinopia-good-parts-check sinopia-test--root) nil)))
 
+(ert-deftest sinopia-good-parts-see-the-bad-parts ()
+  "An assignment to a local name and a destructive function are seen, wherever they are."
+  (should (equal (sinopia-good-parts-check-form
+                  '(defun f (xs) (let ((acc nil)) (dolist (x xs) (push x acc)) (nreverse acc))))
+                 '("push assigns the local name `acc' again" "nreverse: destructive: use `reverse'")))
+  (should (equal (sinopia-good-parts-check-form '(setq fill-column 80)) nil))
+  (should (equal (sinopia-good-parts-check-form '(mapcar #'nreverse lists))
+                 '("#'nreverse: destructive: use `reverse'"))))
+
+(ert-deftest sinopia-good-parts-see-a-macro ()
+  "Every way of defining a macro is refused, but for the macros that are said to be there.
+A macro of Emacs is used, and to write its name in a list is not to define one."
+  (should (equal (seq-remove (lambda (form) (sinopia-good-parts-check-form form))
+                             '((defmacro m (&rest body) body)
+                               (cl-defmacro m (&key a) a)
+                               (progn (defmacro m () nil))
+                               (cl-macrolet ((m () nil)) (m))
+                               (macrolet ((m () nil)) (m))
+                               (pcase-defmacro m (a) a)))
+                 nil))
+  (should (equal (seq-filter #'sinopia-good-parts-check-form
+                             '((defmacro sinopia-defdata (name) name)
+                               (named-let next ((k 0)) (when (< k 3) (next (1+ k))))
+                               (memq head '(defmacro cl-defmacro))))
+                 nil)))
+
+(ert-deftest sinopia-good-parts-are-those-of-the-skill ()
+  "What the check refuses is said in the skill `good-parts', which other repositories take."
+  (let ((skill (with-temp-buffer
+                 (insert-file-contents
+                  (expand-file-name ".agents/skills/good-parts/SKILL.md" sinopia-test--root))
+                 (buffer-string))))
+    (should (equal (seq-remove (lambda (name) (string-search (format "`%s`" name) skill))
+                               (append (seq-map #'car sinopia-good-parts-forbidden)
+                                       sinopia-good-parts--assigners
+                                       sinopia-good-parts-macros))
+                   nil))))
+
 ;;;; The book
 
 (ert-deftest sinopia-libro-is-current ()

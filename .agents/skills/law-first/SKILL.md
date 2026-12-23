@@ -51,7 +51,9 @@ world is touched in one place, at the edge: a buffer with `sinopia-edit-apply`, 
 `sinopia-effect-perform`. If a law needs a disk, a process or a window, first move what it says
 into a function that needs none.
 
-No assignment to local names, and no destructive functions: `tools/good-parts.el` says which.
+How it is written is in the skill `good-parts`: functions and values, and no macros. A law, or a
+specification that gives many of them, is a function that gives values of `sinopia-law`: it needs no
+syntax of its own.
 
 ## Before saying it is done
 

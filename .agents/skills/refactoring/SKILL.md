@@ -53,6 +53,7 @@ you find something else to tidy on the way, write it down and go on with what yo
 | the same choice on a kind, in many places   | a sum with its eliminator, or a table            |
 | reading, deciding and writing in one piece  | read, compute, apply: what decides becomes pure  |
 | something made for a case that never came   | take it away                                     |
+| a macro, or a small language, of one's own  | a function: see the skill `good-parts`           |
 
 ## Before saying it is done
 
