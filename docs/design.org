@@ -35,7 +35,8 @@ Sette file in =lisp/=. =sinopia-law= non dipende da nessuno;
 (per =Result=) e non l'uno dall'altro; =sinopia-plan= anche da
 =sinopia-codec=, per i percorsi e per mostrare un comando;
 =sinopia-effect= da =sinopia-plan=; =sinopia-steps= da =sinopia-effect=.
-Solo funzioni, tranne due macro.
+Solo funzioni, tranne due macro, e non se ne aggiungono: un'altra
+=good-parts.el= la rifiuta, qui e nei progetti che lo caricano.
 
 Due soli toccano qualcosa: =sinopia-edit= il buffer, =sinopia-effect= il
 mondo di uno script. Gli altri cinque sono funzioni su valori.
@@ -563,7 +564,6 @@ Tutti e tre sono nei test (=test/sinopia-test.el=) e nel libro.
 - Per gli script, quando uno li chiede: pipeline fra processi. La
   cartella di un comando e il suo ambiente si danno già con =env=, che è
   un comando: =env -C cartella NOME=valore comando=.
-- =good-parts.el= in un posto solo, per Sinopia, Intonaco e gli script.
 - Altri codec: JSON, TSV, chiave=valore, =format=, la stringa di
   =interactive=, tempo, URL.
 - Shrinking, quando un controesempio non si legge.

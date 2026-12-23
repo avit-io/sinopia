@@ -1,0 +1,470 @@
+#+title: 6. Le parti buone
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+Douglas Crockford scrisse un libro su JavaScript che diceva, in sostanza:
+questo linguaggio è grande e pieno di incidenti storici, ma dentro c'è
+un linguaggio piccolo e bello; usate quello. Per Emacs Lisp vale lo
+stesso. È nato nel 1985, ha strati di quarant'anni, e convivono due
+regole per i nomi, funzioni che cambiano le liste sotto i piedi, un
+linguaggio di cicli preso da Common Lisp. Ma dentro c'è un Lisp piccolo,
+lessicale, che somiglia a Scheme più di quanto sembri.
+
+Racket ha =#lang=: si dichiara in testa al file in quale linguaggio è
+scritto, e il linguaggio non permette altro. Emacs non ha niente del
+genere. Il sottoinsieme si tiene allora come si tengono le regole di
+bottega: scritte, con il perché accanto, e controllate. Il controllo è
+=tools/good-parts.el=, e un test lo passa su Sinopia; gli altri progetti
+caricano questo stesso file e lo passano su di sé. Per chi scrive il
+codice, una persona o un agente, le stesse regole sono una skill,
+=good-parts=. Questo capitolo carica il controllo, per usarlo negli
+esempi:
+
+#+begin_src emacs-lisp
+(progn
+  (load (expand-file-name "../tools/good-parts.el") nil t)
+  (featurep 'good-parts))
+#+end_src
+
+#+RESULTS:
+: t
+
+* Le regole
+
+Sono quattro. Le prime due fanno quasi tutto il lavoro.
+
+** 1. Sempre lessicale
+
+Ogni file comincia con =lexical-binding: t=. Senza, i nomi di =let= sono
+dinamici, le funzioni anonime non si portano dietro niente,
+e il compilatore non può dire quasi nulla. Con, le chiusure funzionano
+come in Scheme:
+
+#+begin_src emacs-lisp
+(let ((somma (lambda (n) (lambda (x) (+ x n)))))
+  (seq-map (funcall somma 10) '(1 2 3)))
+#+end_src
+
+#+RESULTS:
+: (11 12 13)
+
+** 2. Un nome locale non si riassegna
+
+È la regola che conta. Un parametro, un nome di =let=, di =named-let=, di
+=dolist=: una volta legato, non cambia più. Niente =setq=, =push=, =pop=,
+=cl-incf= su un nome locale.
+
+Ecco il modo in cui si scrive di solito, in Emacs Lisp, «i quadrati di
+una lista», passato al controllo:
+
+#+begin_src emacs-lisp
+(sinopia-good-parts-check-form
+ '(defun quadrati (xs)
+    (let ((acc nil))
+      (dolist (x xs) (push (* x x) acc))
+      (nreverse acc))))
+#+end_src
+
+#+RESULTS:
+: ("push assigns the local name `acc' again" "nreverse: destructive: use `reverse'")
+
+Due violazioni: =acc= viene riassegnato a ogni giro, e alla fine la
+lista viene rovesciata sul posto. Lo stesso, nelle parti buone:
+
+#+begin_src emacs-lisp
+(seq-map (lambda (x) (* x x)) '(1 2 3 4))
+#+end_src
+
+#+RESULTS:
+: (1 4 9 16)
+
+La regola sembra severa, ma toglie una cosa sola: il ciclo che
+/costruisce un valore/ cambiando una variabile. Al suo posto ci sono tre
+strumenti, in ordine di frequenza:
+
+- *le funzioni di =seq=*, quando il ciclo è una trasformazione: =seq-map=,
+  =seq-filter=, =seq-remove=, =seq-reduce=, =seq-find=, =seq-mapcat=,
+  =seq-uniq=, =seq-group-by=. Valgono per liste, vettori e stringhe;
+- *=named-let=*, quando il ciclo ha uno stato che cambia a ogni giro: lo
+  stato diventa una lista di parametri, e ogni giro è una chiamata con i
+  valori nuovi. È il /named let/ di Scheme, identico;
+- *la ricorsione*, quando la forma dei dati è ricorsiva (un albero, una
+  struttura annidata), con =cl-labels= per le funzioni locali.
+
+#+begin_src emacs-lisp
+(list (seq-reduce #'+ (seq-filter #'cl-evenp '(1 2 3 4 5 6)) 0)
+      (named-let fib ((n 10) (a 0) (b 1))
+        (if (zerop n) a (fib (1- n) b (+ a b)))))
+#+end_src
+
+#+RESULTS:
+: (12 55)
+
+Il ciclo che serve per i suoi /effetti/ (mandare una riga a un terminale,
+aprire dei file) invece resta: un =dolist= che chiama una funzione per ogni
+elemento non riassegna niente, e il controllo lo lascia passare. È
+esattamente la distinzione giusta: dove si calcola, funzioni; dove si
+agisce, un ciclo.
+
+*E =setq= allora?* Resta, per le variabili /globali/ di Emacs:
+=(setq fill-column 80)= non è programmazione imperativa, è
+configurazione: dire a Emacs come comportarsi. Il controllo lo sa:
+
+#+begin_src emacs-lisp
+(list (sinopia-good-parts-check-form '(setq fill-column 80))
+      (sinopia-good-parts-check-form '(defun f (n) (setq n (1+ n)))))
+#+end_src
+
+#+RESULTS:
+: (nil ("setq assigns the local name `n' again"))
+
+** 3. Niente funzioni distruttive
+
+Emacs Lisp ha molte funzioni che, per risparmiare memoria, non
+costruiscono un risultato nuovo ma smontano e rimontano quello che
+ricevono. Il risultato è giusto; il guaio è chi altro guardava quella
+lista:
+
+#+begin_src emacs-lisp
+(let* ((a (list 1 2 3))
+       (b (nreverse a)))
+  (list :a a :b b))
+#+end_src
+
+#+RESULTS:
+: (:a (1) :b (3 2 1))
+
+=b= è la lista rovesciata, come promesso. Ma =a=, che nessuno ha toccato
+esplicitamente, adesso è =(1)=: =nreverse= ne ha riusato i pezzi. In un
+programma piccolo si vede; in uno grande, =a= era il valore di una
+variabile di un altro file, e il guasto compare lontano da dove è
+nato. Le versioni che non distruggono costano poco e non hanno
+sorprese. L'elenco delle forme che qui non si usano, ciascuna con
+l'alternativa, è un dato del controllo (in inglese, come tutto il
+codice):
+
+#+begin_src emacs-lisp :results value table
+(cons '("forma" "perché, e che cosa usare")
+      (cons 'hline
+            (seq-map (lambda (entry) (list (car entry) (cdr entry)))
+                     sinopia-good-parts-forbidden)))
+#+end_src
+
+#+RESULTS:
+| forma          | perché, e che cosa usare                                          |
+|----------------+-------------------------------------------------------------------|
+| nreverse       | destructive: use `reverse'                                        |
+| nconc          | destructive: use `append'                                         |
+| mapcan         | destructive (it glues with nconc): use `seq-mapcat'               |
+| delete         | destructive: use `remove' or `seq-remove'                         |
+| delq           | destructive: use `remq'                                           |
+| sort           | destructive in its old form: use `seq-sort'                       |
+| setcar         | changes a list in place: build a new one                          |
+| setcdr         | changes a list in place: build a new one                          |
+| cl-loop        | a language of its own, imperative: use seq, named-let, recursion  |
+| eval           | loses the lexical scope: use a function                           |
+| defadvice      | obsolete: use `advice-add', and only if nothing else will do      |
+| defmacro       | no macros: use a function, that takes a lambda if it needs a body |
+| cl-defmacro    | no macros: use a function, that takes a lambda if it needs a body |
+| macrolet       | no macros: use `cl-labels'                                        |
+| cl-macrolet    | no macros: use `cl-labels'                                        |
+| pcase-defmacro | no macros: use `pred' or `app', with a function                   |
+
+Dopo quelle distruttive vengono tre che escono dal linguaggio piccolo:
+=cl-loop= è un linguaggio di cicli a sé, imperativo, con decine di parole
+chiave; =eval= valuta del codice perdendo la regola lessicale (quasi
+sempre ciò che si voleva era una funzione); =defadvice= è il modo
+vecchio di cambiare una funzione altrui, sostituito da =advice-add=. Le
+ultime sono la quarta regola.
+
+** 4. Niente macro
+
+Una macro prende del codice e ne scrive altro. Chi legge
+=(con-qualcosa a b (c d))= non sa più che cosa si valuta, quando, e quali
+nomi esistono: deve andare a vedere in che cosa si espande. Dopo la terza
+non sta più leggendo Emacs Lisp, ma un dialetto che parla solo quel
+progetto. Sinopia non è un linguaggio sopra Emacs Lisp, e nessuno dei
+progetti che la usano deve diventarlo.
+
+Quasi sempre basta una funzione che prende una =lambda=. Il corpo si vede
+che è un corpo, e i suoi nomi sono i suoi argomenti:
+
+#+begin_src emacs-lisp
+(let ((con-riga (lambda (testo corpo)
+                  (with-temp-buffer
+                    (insert testo)
+                    (funcall corpo (buffer-size))))))
+  (funcall con-riga "ocra" (lambda (lunghezza) (* 2 lunghezza))))
+#+end_src
+
+#+RESULTS:
+: 8
+
+E per definire tante cose simili, una tabella e una funzione che la
+legge. Il controllo rifiuta la definizione, non l'uso: le macro di Emacs
+(=pcase=, =named-let=, =with-temp-buffer=) sono il linguaggio, e si usano.
+
+#+begin_src emacs-lisp
+(list (sinopia-good-parts-check-form '(defmacro due-volte (x) `(progn ,x ,x)))
+      (sinopia-good-parts-check-form '(with-temp-buffer (insert "ocra") (buffer-size))))
+#+end_src
+
+#+RESULTS:
+: (("defmacro: no macros: use a function, that takes a lambda if it needs a body") nil)
+
+Le macro che ci sono stanno in un elenco, con il motivo accanto. Per
+aggiungerne una bisogna scriverla lì, e quindi chiederlo:
+
+#+begin_src emacs-lisp
+sinopia-good-parts-macros
+#+end_src
+
+#+RESULTS:
+: (sinopia-defdata sinopia-steps)
+
+C'è una cosa che il controllo non vede: un linguaggetto fatto senza
+macro. Una lista con dentro una freccia o un uguale, letta da una
+funzione che ne conosce le regole, ha lo stesso difetto. Se bisogna
+spiegare che cosa è Lisp e che cosa no, è sbagliata. I dati che una
+funzione legge vanno bene finché sono dati, senza codice dentro.
+
+* Il vocabolario
+
+Ciò che resta, una volta tolte le parti cattive, è un Lisp con tutto ciò
+che serve. Quasi tutto è dentro Emacs da anni, ma i libri e le
+configurazioni che si trovano in giro lo usano poco, perché sono stati
+scritti prima.
+
+** pcase: il match di Racket
+
+=pcase= confronta un valore con dei modelli, scritti con il backquote, e
+lega i pezzi:
+
+#+begin_src emacs-lisp
+(let ((area (lambda (forma)
+              (pcase forma
+                (`(cerchio ,r)       (* float-pi r r))
+                (`(rettangolo ,b ,h) (* b h))
+                (_                   'sconosciuta)))))
+  (seq-map area '((cerchio 2) (rettangolo 3 4) (triangolo 1 2 3))))
+#+end_src
+
+#+RESULTS:
+: (12.566370614359172 12 sconosciuta)
+
+E =pcase-let= smonta senza confrontare, come =match-define=:
+
+#+begin_src emacs-lisp
+(pcase-let ((`(,nome ,ricette . ,_) '(intonaco ("test" "logo") :extra)))
+  (list nome (length ricette)))
+#+end_src
+
+#+RESULTS:
+: (intonaco 2)
+
+=ocra-theme.el=, in [[https://github.com/avit-io/ocra][avit-io/ocra]], li usa entrambi per leggere la tabella dei colori.
+
+** Le liste associative e map
+
+Le tabelle piccole, in Emacs, sono liste di coppie (/alist/). =map.el= dà
+le operazioni senza distruggere: =map-insert= restituisce una lista
+nuova, e quella di prima resta com'era.
+
+#+begin_src emacs-lisp
+(let* ((colori '((ocra . "#c9892b") (terra . "#6b4a2b")))
+       (nuovi (map-insert colori 'calce "#efe9dc")))
+  (list (map-elt nuovi 'calce) (length colori) (length nuovi)))
+#+end_src
+
+#+RESULTS:
+: ("#efe9dc" 2 3)
+
+** Le condizioni che legano: when-let* e if-let*
+
+Il caso più comune in un programma che parla con il mondo: «se c'è
+questo, e da questo si ricava quello, fai...». Ogni legame che vale
+=nil= ferma tutto:
+
+#+begin_src emacs-lisp
+(let ((estensione (lambda (file)
+                    (if-let* ((punto (string-search "." file))
+                              (resto (substring file (1+ punto)))
+                              ((not (string-empty-p resto))))
+                        resto
+                      'nessuna))))
+  (seq-map estensione '("init.el" "Makefile" "strano.")))
+#+end_src
+
+#+RESULTS:
+: ("el" nessuna nessuna)
+
+** La pipeline: thread-last
+
+Quando un valore passa da una funzione all'altra, =thread-last= lo
+scrive nell'ordine in cui succede, come =|>= in Gleam o =->>= in Clojure:
+ogni passo riceve il risultato del precedente come ultimo argomento.
+
+#+begin_src emacs-lisp
+(thread-last '(5 3 8 1 9 2)
+             (seq-filter (lambda (x) (> x 2)))
+             (seq-map (lambda (x) (* x 10)))
+             (seq-sort #'<))
+#+end_src
+
+#+RESULTS:
+: (30 50 80 90)
+
+** Le funzioni locali: cl-labels
+
+Come i =define= interni di Scheme: funzioni che si vedono solo dentro, e
+che possono chiamarsi a vicenda.
+
+#+begin_src emacs-lisp
+(cl-labels ((pari-p (n) (if (zerop n) t (dispari-p (1- n))))
+            (dispari-p (n) (if (zerop n) nil (pari-p (1- n)))))
+  (list (pari-p 10) (dispari-p 7)))
+#+end_src
+
+#+RESULTS:
+: (t t)
+
+** Le strutture: cl-defstruct, con i campi in sola lettura
+
+Per i dati con un nome e dei campi, invece di liste di cui ricordare
+l'ordine. Con =:read-only t= un campo non si può cambiare: il compilatore
+rifiuta =setf= su di esso. È la cosa più vicina a un record immutabile
+che Emacs Lisp offra.
+
+#+begin_src emacs-lisp
+(progn
+  (cl-defstruct (sinopia-libro-ricetta (:constructor sinopia-libro-ricetta-make))
+    (nome nil :read-only t)
+    (comando nil :read-only t))
+  (let ((r (sinopia-libro-ricetta-make :nome "test" :comando "make test")))
+    (list (sinopia-libro-ricetta-nome r)
+          (sinopia-libro-ricetta-p r))))
+#+end_src
+
+#+RESULTS:
+: ("test" t)
+
+* Che cosa resta diverso da Scheme
+
+Tre cose, da conoscere invece che da combattere.
+
+*Due spazi di nomi.* Emacs Lisp è un Lisp-2: una funzione e una variabile
+possono avere lo stesso nome senza toccarsi. Per questo una funzione
+passata come valore si scrive =#'nome=, e una funzione che sta in una
+variabile si chiama con =funcall=. Non c'è modo di evitarlo; ci si fa
+l'occhio in una settimana.
+
+*La ricorsione ha un fondo.* Emacs non elimina le chiamate in coda in
+generale: una funzione che si chiama da sé diecimila volte sfonda il
+limite (=max-lisp-eval-depth=). =named-let= e =cl-labels= invece
+trasformano la chiamata in coda in un ciclo, e lì il limite non c'è:
+
+#+begin_src emacs-lisp
+(let ((lunghezza-ricorsiva nil))
+  (setq lunghezza-ricorsiva
+        (lambda (xs) (if (null xs) 0 (1+ (funcall lunghezza-ricorsiva (cdr xs))))))
+  (list (condition-case err
+            (funcall lunghezza-ricorsiva (number-sequence 1 100000))
+          (error (car err)))
+        (named-let conta ((xs (number-sequence 1 100000)) (n 0))
+          (if (null xs) n (conta (cdr xs) (1+ n))))))
+#+end_src
+
+#+RESULTS:
+: (excessive-lisp-nesting 100000)
+
+(Il primo esempio, per definire una funzione anonima che chiama sé
+stessa, riassegna un nome locale: la regola 2 lo vieterebbe, ed è
+giusto, perché il modo buono di scriverlo è il secondo.)
+
+*Le variabili globali sono dinamiche.* Quelle di =defvar= restano
+dinamiche anche con la regola lessicale. Nelle parti buone
+le si usa per una cosa sola: parlare con Emacs (=default-directory=,
+=fill-column=). Lo stato del proprio programma passa per i parametri.
+
+* Il nucleo e il guscio
+
+Un editor esiste per cambiare buffer: gli effetti non si possono
+evitare, e non è questo lo scopo. Lo scopo è tenerli ai bordi, come nel
+[[file:04-effetto.org][capitolo 4]]. Vale anche senza un piano: in Intonaco,
+=lisp/intonaco-bench.el= è fatto così:
+
+- *il nucleo*: funzioni pure, dati in ingresso e dati in uscita.
+  =intonaco-bench--recognize= riceve una cartella e l'elenco dei
+  progetti, restituisce il progetto; =intonaco-bench--command= riceve una
+  ricetta, restituisce la riga di comando. Si provano con ERT senza
+  aprire niente, come fa =test/intonaco-test.el=;
+- *il guscio*: i comandi, con =interactive=. Chiedono, chiamano il
+  nucleo, e fanno l'effetto (aprire un buffer di compilazione) in una
+  riga o due.
+
+Quando un comando diventa lungo, è quasi sempre perché il nucleo non è
+stato separato.
+
+* Il controllo
+
+=tools/good-parts.el= legge i file come sono scritti, forma per forma,
+senza espandere le macro: =named-let= si espande in un ciclo con =setq=,
+ma quello è affare della macro, non nostro. Tiene il conto dei nomi
+locali attraverso le forme che legano (=let=, =let*=, =lambda=, =defun=,
+=named-let=, =dolist=, =when-let*=...) e segnala:
+
+- un file senza =lexical-binding: t= sulla prima riga;
+- un'assegnazione a un nome locale;
+- una forma dell'elenco sopra, anche passata come =#'nome=;
+- una macro che non è fra quelle che ci sono.
+
+Ciò che è fra apici è un dato, e non viene guardato. Su Sinopia:
+
+#+begin_src emacs-lisp
+(sinopia-good-parts-check "..")
+#+end_src
+
+#+RESULTS:
+: nil
+
+Il test =sinopia-keeps-to-the-good-parts= fa la stessa domanda a ogni
+=make test= e a ogni =nix flake check=. Quando segnala qualcosa, dice il
+file e la riga in cui comincia la forma.
+
+I suoi limiti, detti chiaramente. Riconosce solo le forme che legano che
+conosce: un nome legato da una macro che non conosce (per esempio un
+modello di =pcase=) non lo vede come locale, e un'assegnazione a quel
+nome gli sfugge. Sbaglia quindi nella direzione buona: può non vedere
+qualcosa, ma non protesta senza motivo. E non controlla i test.
+
+* In un altro progetto
+
+Il controllo è uno solo, qui. Un altro progetto lo carica da Sinopia, che
+ha già fra i suoi input, e lo passa sui suoi file con un test:
+
+#+begin_example
+(ert-deftest mio-progetto-keeps-to-the-good-parts ()
+  (should (equal (seq-mapcat #'sinopia-good-parts-check-file
+                             (directory-files "lisp" t "\\.el\\'"))
+                 nil)))
+#+end_example
+
+La skill la porta [[https://github.com/avit-io/taccuino][Taccuino]], che la copia nel repository e controlla che
+resti uguale a questa:
+
+#+begin_example
+from.good-parts = sinopia.lib.skills.good-parts;
+#+end_example
+
+* Che cosa portarsi via
+
+- Emacs non ha =#lang=: il sottoinsieme è una regola scritta e un test.
+- Lessicale sempre; un nome locale non si riassegna; niente funzioni
+  distruttive, =cl-loop=, =eval=; niente macro proprie.
+- Al posto di una macro, una funzione che prende una =lambda=.
+- Al posto dei cicli che costruiscono: =seq=, =named-let=, la ricorsione.
+  I cicli per gli effetti restano.
+- Il vocabolario: =pcase=, =map=, =if-let*=, =thread-last=, =cl-labels=,
+  =cl-defstruct= con =:read-only=.
+- Funzioni pure al centro, comandi ai bordi.
+
+← [[file:README.org][Torna all'indice]]
