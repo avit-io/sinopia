@@ -176,7 +176,7 @@ sempre ciò che si voleva era una funzione); =defadvice= è il modo
 vecchio di cambiare una funzione altrui, sostituito da =advice-add=. Le
 ultime sono la quarta regola.
 
-** 4. Niente macro
+** 4. Niente macro, o quasi
 
 Una macro prende del codice e ne scrive altro. Chi legge
 =(con-qualcosa a b (c d))= non sa più che cosa si valuta, quando, e quali
@@ -211,15 +211,24 @@ legge. Il controllo rifiuta la definizione, non l'uso: le macro di Emacs
 #+RESULTS:
 : (("defmacro: no macros: use a function, that takes a lambda if it needs a body") nil)
 
-Le macro che ci sono stanno in un elenco, con il motivo accanto. Per
-aggiungerne una bisogna scriverla lì, e quindi chiederlo:
+Il divieto non è assoluto, ma la giustificazione deve essere
+fortissima. Una macro deve fare tutte e due le cose: risparmiare una
+montagna di righe, e capirsi subito, anche da chi non l'ha mai vista.
+Una sola non basta. =sinopia-steps= scriveva una riga per passo ciò che
+con =sinopia-steps-use= sono =lambda= una nell'altra, come =use= di Gleam.
+Era comoda, ma risparmiava qualche rientro, e le sue parole non erano
+Emacs Lisp: è stata tolta. =sinopia-defdata= invece scrive una funzione
+per ogni costruttore di ogni somma, e si legge da sola.
+
+Quelle che hanno passato l'esame stanno in un elenco, con il motivo
+accanto. Per aggiungerne una bisogna scriverla lì:
 
 #+begin_src emacs-lisp
 sinopia-good-parts-macros
 #+end_src
 
 #+RESULTS:
-: (sinopia-defdata sinopia-steps)
+: (sinopia-defdata)
 
 C'è una cosa che il controllo non vede: un linguaggetto fatto senza
 macro. Una lista con dentro una freccia o un uguale, letta da una

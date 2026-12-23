@@ -2,7 +2,8 @@
 
 Emacs Lisp letto da dove si entra e da dove si esce: una libreria piccola e didattica, con le
 leggi come unità di test. Non è un linguaggio sopra Emacs Lisp: dà un nome a ciò che c'è già e lo
-mette alla prova. Per questo è fatta di funzioni, e chi la usa non ci scrive sopra macro.
+mette alla prova. Per questo è fatta di funzioni, e chi la usa non ci scrive sopra macro: ce n'è una,
+`sinopia-defdata`, e un'altra deve avere una giustificazione fortissima.
 
 La sinopia è il disegno in terra rossa tracciato sull'arriccio, sotto l'intonaco: guida il colore
 e poi non si vede.

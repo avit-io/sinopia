@@ -1643,27 +1643,20 @@ whatever the command would print: the prediction is wrong, and does not say so."
                            (sinopia-steps-use m (lambda (x) (sinopia-steps-use (funcall f x) g))))))))))
 
 (ert-deftest sinopia-steps-examples ()
-  (let* ((read (sinopia-steps
-                 (use text (sinopia-steps-effect #'sinopia-effect-read "notes"))
-                 (use _    (sinopia-steps-of (list (sinopia-effect-out "read "))))
-                 (pcase text
-                   (`(ok ,words) (done (length words)))
-                   (_ (fail "no notes" 2)))))
-         (count 0)
-         (lazy (sinopia-steps
-                 (use _ (progn (setq count (1+ count)) (sinopia-steps-done nil)))
-                 (done count))))
+  (let ((read (sinopia-steps-use
+               (sinopia-steps-effect #'sinopia-effect-read "notes")
+               (lambda (text)
+                 (sinopia-steps-use
+                  (sinopia-steps-of (list (sinopia-effect-out "read ")))
+                  (lambda (_)
+                    (pcase text
+                      (`(ok ,words) (sinopia-steps-done (length words)))
+                      (_ (sinopia-steps-fail "no notes" 2)))))))))
     (should (equal (sinopia-test--said read) '("read " "no notes\n" 2 nil)))
     (should (equal (sinopia-effect-denote
                     (funcall read (lambda (n) (list (sinopia-effect-out (format "%d" n)))))
                     '(:files (("notes" . "four"))))
-                   '("read 4" "" 0 (("notes" . "four")))))
-    ;; No line is built before the plan is asked for.
-    (should (equal count 0))
-    (should (equal (sinopia-steps-plan lazy) nil))
-    (should (equal count 1))
-    ;; A line that is not a use, before the last, is refused where it is written.
-    (should-error (macroexpand-all '(sinopia-steps (done 1) (done 2))))))
+                   '("read 4" "" 0 (("notes" . "four")))))))
 
 ;;;; The good parts
 
@@ -1689,6 +1682,7 @@ whatever the command would print: the prediction is wrong, and does not say so."
 A macro of Emacs is used, and to write its name in a list is not to define one."
   (should (equal (seq-remove (lambda (form) (sinopia-good-parts-check-form form))
                              '((defmacro m (&rest body) body)
+                               (defmacro sinopia-steps (&rest body) body)
                                (cl-defmacro m (&key a) a)
                                (progn (defmacro m () nil))
                                (cl-macrolet ((m () nil)) (m))
