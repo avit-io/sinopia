@@ -35,7 +35,7 @@ Sette file in =lisp/=. =sinopia-law= non dipende da nessuno;
 (per =Result=) e non l'uno dall'altro; =sinopia-plan= anche da
 =sinopia-codec=, per i percorsi e per mostrare un comando;
 =sinopia-effect= da =sinopia-plan=; =sinopia-steps= da =sinopia-effect=.
-Solo funzioni, tranne due macro, e non se ne aggiungono: un'altra
+Solo funzioni, tranne una macro, =sinopia-defdata=: un'altra
 =good-parts.el= la rifiuta, qui e nei progetti che lo caricano.
 
 Due soli toccano qualcosa: =sinopia-edit= il buffer, =sinopia-effect= il
@@ -472,16 +472,17 @@ sinopia-steps-use    : Steps a × (a → Steps b) → Steps b    ; poi
 sinopia-steps-effect : costruttore × argomenti → Steps Result ; un effetto che legge
 sinopia-steps-of     : Plan → Steps nil
 sinopia-steps-plan   : Steps a → Plan                       ; senza niente dopo
-sinopia-steps        : (use nome passi)… ultimi → Steps     ; un passo per riga
 #+end_example
 
-=sinopia-steps= scrive i passi uno per riga, come =use= di Gleam: ogni
-riga tranne l'ultima è =(use nome passi)=, e =nome= è il valore di quei
-passi per le righe che seguono; =_= per nessuno. L'ultima chiude: =(done
-valore)=, =(fail testo)=, o la chiamata di una funzione che dà passi. Il
-resto è Lisp: un =if= o un =cond= i cui rami sono passi è un passo.
-Nessuna riga si costruisce prima che si chieda il piano, e ognuna solo
-quando la precedente ha dato il suo valore.
+Sono funzioni. =sinopia-steps-use= prende dei passi e una =lambda=: il
+suo argomento è il valore di quei passi, il suo corpo sono i passi che
+seguono, e si costruisce solo quando il valore c'è. Due letture in fila
+sono due =lambda= una nell'altra. Un =if= o un =cond= i cui rami sono
+passi è un passo.
+
+C'era una macro, =sinopia-steps=, che scriveva le stesse =lambda= una
+riga per passo, come =use= di Gleam. È stata tolta: =use=, =done= e =fail=
+non erano Emacs Lisp, e risparmiava qualche rientro.
 
 Leggi: quelle di una monade. =done= e poi =use= è la funzione applicata
 al valore; =use= e poi =done= sono i passi stessi; due =use= si

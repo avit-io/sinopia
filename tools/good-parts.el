@@ -13,7 +13,8 @@
 ;;    (seq-map, seq-reduce, named-let), not by changing a variable.  `setq' stays for the global
 ;;    variables of Emacs: that is configuration, the shell around the pure core.
 ;; 3. No destructive functions, and none of the forms in `sinopia-good-parts-forbidden'.
-;; 4. No macros: a function does.  Those that there are, are in `sinopia-good-parts-macros'.
+;; 4. No macros: a function does.  Those that have a very strong reason to be there are in
+;;    `sinopia-good-parts-macros', with it.
 ;;
 ;; The check reads the source as written, without expanding macros: a macro like `named-let'
 ;; expands to a loop with setq, which is its business, not ours.  It knows the binding forms
@@ -44,11 +45,12 @@
     (pcase-defmacro . "no macros: use `pred' or `app', with a function"))
   "Forms that are not used here, each with the reason and what to use instead.")
 
-(defconst sinopia-good-parts-macros '(sinopia-defdata sinopia-steps)
-  "The macros that there are, and no other is added without asking.
-`sinopia-defdata' defines the constructors of a sum as functions with a name,
-which the compiler knows and the help finds: `sinopia-data' alone cannot.
-`sinopia-steps' writes a step a line what `sinopia-steps-use' nests.")
+(defconst sinopia-good-parts-macros '(sinopia-defdata)
+  "The macros that there are.
+A macro is here if it does both: it saves a great many lines, in many places,
+and who has never seen it understands it at once.  A nicer syntax is no reason.
+`sinopia-defdata' writes a function for each constructor of each sum, which the
+compiler knows and the help finds; `sinopia-data' alone cannot.")
 
 (defconst sinopia-good-parts--assigners '(setq setf push pop cl-incf cl-decf)
   "Forms that assign a variable: forbidden on a local name.")

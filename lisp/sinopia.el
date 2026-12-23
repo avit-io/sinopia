@@ -14,7 +14,7 @@
 ;; - `sinopia-edit': the effect as a value, and the one place where it happens
 ;; - `sinopia-plan': a script is a plan, and a plan is a value
 ;; - `sinopia-effect': the one place that does a plan
-;; - `sinopia-steps': plans that give a value, a step a line
+;; - `sinopia-steps': plans that give a value
 
 ;;; Code:
 
