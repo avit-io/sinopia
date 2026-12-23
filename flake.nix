@@ -53,6 +53,7 @@
       # The skills for who writes code with Sinopia, by name: each the folder of a SKILL.md. Another
       # repository takes them with github:avit-io/taccuino.
       lib.skills = {
+        good-parts = ./.agents/skills/good-parts;
         law-first = ./.agents/skills/law-first;
         refactoring = ./.agents/skills/refactoring;
       };
@@ -99,7 +100,7 @@
           {
             src = pkgs.lib.fileset.toSource {
               root = ./.;
-              fileset = pkgs.lib.fileset.unions [ ./bin ./lisp ./test ./libro ./tools ];
+              fileset = pkgs.lib.fileset.unions [ ./.agents ./bin ./lisp ./test ./libro ./tools ];
             };
             nativeBuildInputs = [ pkgs.emacs-nox ];
           } ''

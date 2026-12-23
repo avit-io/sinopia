@@ -2,7 +2,7 @@
 
 Emacs Lisp letto da dove si entra e da dove si esce: una libreria piccola e didattica, con le
 leggi come unità di test. Non è un linguaggio sopra Emacs Lisp: dà un nome a ciò che c'è già e lo
-mette alla prova.
+mette alla prova. Per questo è fatta di funzioni, e chi la usa non ci scrive sopra macro.
 
 La sinopia è il disegno in terra rossa tracciato sull'arriccio, sotto l'intonaco: guida il colore
 e poi non si vede.
@@ -57,6 +57,17 @@ make libro      # rivaluta gli esempi del libro
 make site       # il libro come sito, in _build/sinopia (lo scrive ../ocra)
 nix flake check # tutto, da zero
 ```
+
+## Le parti buone
+
+Il sottoinsieme di Emacs Lisp in cui è scritta, e in cui si scrivono i progetti che la usano:
+lessicale, niente nomi locali riassegnati, niente di distruttivo, niente macro proprie. La casa delle
+regole è qui, e gli altri le prendono:
+
+- il perché, con gli esempi: [libro/06-parti-buone.org](libro/06-parti-buone.org);
+- il controllo: `tools/good-parts.el`, che un altro progetto carica nei suoi test;
+- la skill `good-parts`, per gli agenti: la porta [Taccuino](https://github.com/avit-io/taccuino), con
+  `from.good-parts = sinopia.lib.skills.good-parts`.
 
 ## Averlo in Emacs
 
@@ -117,5 +128,4 @@ Un esempio con le sue prove è in [test/giornata/conta.el](test/giornata/conta.e
 - [Bottega](https://github.com/avit-io/bottega): dove le leggi sono teoremi. Sinopia rappresenta
   i valori allo stesso modo (`Maybe` è `nil` o una lista di un elemento, un costruttore è
   `(nome argomento …)`), così un `data` compilato da Bottega e una somma di Sinopia si parlano.
-- [Intonaco](https://github.com/avit-io/intonaco): il metodo (nucleo puro, effetto al bordo) e il
-  controllo delle «parti buone», che Sinopia rispetta (`tools/good-parts.el`).
+- [Intonaco](https://github.com/avit-io/intonaco): il metodo (nucleo puro, effetto al bordo).
