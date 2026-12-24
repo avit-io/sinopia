@@ -54,6 +54,7 @@
       # repository takes them with github:avit-io/taccuino.
       lib.skills = {
         good-parts = ./.agents/skills/good-parts;
+        in-and-out = ./.agents/skills/in-and-out;
         law-first = ./.agents/skills/law-first;
         refactoring = ./.agents/skills/refactoring;
       };
