@@ -10,7 +10,8 @@ way, it is a refactoring: use the skill `refactoring`. If the code is not ready 
 comes first, apart.
 
 1. **The word.** If the change needs a new concept, name it where the project keeps its words, and
-   use that word everywhere. If it needs none, go on.
+   use that word everywhere. If it is a new kind of value, choose its shape with the skill
+   `in-and-out`. If it needs none, go on.
 2. **The red law.** Say in one sentence what must always hold, and write it as a law. Run it: it
    must fail, with a counterexample that is the bug. If it is green, it does not see the bug yet:
    change the law or its generator, not the code.

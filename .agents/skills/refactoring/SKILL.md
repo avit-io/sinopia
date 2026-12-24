@@ -51,6 +51,7 @@ you find something else to tidy on the way, write it down and go on with what yo
 | a function that uses the things of another  | move it there                                    |
 | the same values always together             | make them one value                              |
 | the same choice on a kind, in many places   | a sum with its eliminator, or a table            |
+| a value that can say what makes no sense    | close its ways in: see the skill `in-and-out`    |
 | reading, deciding and writing in one piece  | read, compute, apply: what decides becomes pure  |
 | something made for a case that never came   | take it away                                     |
 | a macro, or a small language, of one's own  | a function: see the skill `good-parts`           |
